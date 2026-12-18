@@ -1,8 +1,11 @@
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from loguru import logger
 
+from psautomater.models.engine import ImageFitMode
+from psautomater.models.execution import ExecutionContext
 from psautomater.models.payload import ImagePayload, PSDSessionPayload, RowPayload
 
 
@@ -45,3 +48,55 @@ def resolve_row_payload(inputs: Mapping[str, Any]) -> RowPayload | None:
             return value.row
 
     return None
+
+
+def resolve_row_file_path(
+    raw_value: str,
+    row_payload: RowPayload | None,
+    context: ExecutionContext,
+) -> Path:
+    """Resolve a relative or absolute filepath from a row value against row/pipeline dirs.
+
+    Args:
+        raw_value: The raw file path string to resolve.
+        row_payload: The `RowPayload` containing the base directory for relative paths.
+        context: The execution context containing the pipeline directory for relative paths.
+    """
+
+    candidate = Path(raw_value)
+    if not candidate.is_absolute():
+        if (
+            row_payload is not None
+            and row_payload.base_dir is not None
+            and (row_payload.base_dir / candidate).is_file()
+        ):
+            return (row_payload.base_dir / candidate).resolve()
+
+        if (
+            context.pipeline_dir is not None
+            and (context.pipeline_dir / candidate).is_file()
+        ):
+            return (context.pipeline_dir / candidate).resolve()
+
+        if row_payload is not None and row_payload.base_dir is not None:
+            return (row_payload.base_dir / candidate).resolve()
+
+    return candidate.resolve()
+
+
+def parse_fit_mode(
+    raw_value: str, default: ImageFitMode = ImageFitMode.FIT
+) -> ImageFitMode:
+    """Parse an image fit mode string into an `ImageFitMode` enum value.
+
+    Args:
+        raw_value: The raw string value to parse.
+        default: The default `ImageFitMode` to return if parsing fails.
+    """
+
+    normalized = str(raw_value).strip().lower()
+    try:
+        return ImageFitMode(normalized)
+
+    except ValueError:
+        return default
