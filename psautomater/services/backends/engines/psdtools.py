@@ -535,7 +535,7 @@ class PSDToolsSession(PSDSession):
     def save_as(
         self,
         output_path: Path,
-        extension: OutputFileFormat = OutputFileFormat.PSD,
+        extension: OutputFileFormat,
         dpi: int = 300,
         quality: int = 95,
     ) -> Path:

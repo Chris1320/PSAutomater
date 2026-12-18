@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from psautomater.models.engine import ImageFitMode
+from psautomater.models.engine import ImageFitMode, OutputFileFormat
 from psautomater.models.psd import PSDLayerSummary
 
 
@@ -50,10 +50,11 @@ class PSDSession(ABC):
     def save_as(
         self,
         output_path: Path,
+        extension: OutputFileFormat,
         dpi: int = 300,
-        jpeg_quality: int = 95,
+        quality: int = 95,
     ) -> Path:
-        """Export the current document state to `.psd`, `.png`, `.jpg`, or `.webp`."""
+        """Export the current document state to a supported output file format."""
 
     @abstractmethod
     def reset(self) -> None:
