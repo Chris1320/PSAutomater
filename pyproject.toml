@@ -62,3 +62,6 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["psautomater"]
+
+[tool.uv]
+exclude-dependencies = ["types-pyside6"]
