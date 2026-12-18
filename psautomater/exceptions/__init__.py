@@ -8,3 +8,7 @@ class NodeVersionMismatchError(PipelineValidationError):
 
 class UnsupportedEngineError(PipelineValidationError):
     """Raised when loading a pipeline whose engine cannot run on this OS."""
+
+
+class TemplateRenderError(ValueError):
+    """Raised when a `{column}` template expression is invalid or unsafe."""
