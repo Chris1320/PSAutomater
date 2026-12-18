@@ -12,10 +12,10 @@ from PIL import Image
 
 from psautomater.exceptions import UnsupportedEngineError
 from psautomater.models.engine import ImageFitMode, OutputFileFormat
-from psautomater.services.backends import fit_image_to_bounds
-from psautomater.services.backends.base import (
+from psautomater.services.backends import (
     PSDLayerSummary,
     PSDSession,
+    fit_image_to_bounds,
 )
 from psautomater.services.backends.engines.psdtools import inspect_psd_layers
 

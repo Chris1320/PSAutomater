@@ -13,10 +13,10 @@ from psd_tools.psd import engine_data
 from PySide6 import QtCore, QtGui
 
 from psautomater.models.engine import ImageFitMode, OutputFileFormat
-from psautomater.services.backends import fit_image_to_bounds
-from psautomater.services.backends.base import (
+from psautomater.services.backends import (
     PSDLayerSummary,
     PSDSession,
+    fit_image_to_bounds,
 )
 
 
