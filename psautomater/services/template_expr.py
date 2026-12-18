@@ -28,7 +28,7 @@ _ALLOWED_AST_NODES = (
 def _make_safe_identifier(raw_name: str) -> str:
     """Convert a raw column name into a safe Python identifier for template evaluation.
 
-    Arguments:
+    Args:
         raw_name: The original column name.
 
     Returns:
@@ -49,7 +49,7 @@ def _build_template_context(
 ) -> tuple[dict[str, RowValue | None], dict[str, str]]:
     """Build a context dictionary for template evaluation, mapping safe identifiers to row values.
 
-    Arguments:
+    Args:
         row: A mapping of column names to cell values.
 
     Returns:
@@ -79,7 +79,7 @@ def _build_template_context(
 def _rewrite_field_expression(field_name: str, aliases: Mapping[str, str]) -> str:
     """Rewrite a field expression to use safe identifiers based on the provided aliases.
 
-    Arguments:
+    Args:
         field_name: The original field expression.
         aliases: A mapping of original column names to their safe identifiers.
 
@@ -102,7 +102,7 @@ def _rewrite_field_expression(field_name: str, aliases: Mapping[str, str]) -> st
 def _validate_template_ast(tree: ast.AST) -> None:
     """Validate that the AST of a template expression only contains allowed nodes.
 
-    Arguments:
+    Args:
         tree: The AST of the template expression.
     """
 
@@ -133,7 +133,7 @@ def _validate_template_ast(tree: ast.AST) -> None:
 def _clean_row_data(row: Mapping[str, RowValue | None]) -> dict[str, RowValue | None]:
     """Normalize None cell values to empty strings while preserving other types.
 
-    Arguments:
+    Args:
         row: A mapping of column names to cell values.
 
     Returns:

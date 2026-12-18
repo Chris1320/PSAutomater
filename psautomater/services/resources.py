@@ -45,7 +45,7 @@ class ImageManager:
     def _load_pixmap(path: Path, size: int = 64) -> QtGui.QPixmap:
         """Render an image file into a QPixmap.
 
-        Arguments:
+        Args:
             path: The path to the image file.
             size: The size of the resulting QPixmap (width and height in pixels).
 
@@ -111,7 +111,7 @@ class ImageManager:
     ) -> None:
         """Register an image asset by stem name.
 
-        Arguments:
+        Args:
             image_name: The stem name of the image.
             image_path: The path to the image file.
             overwrite: If True, overwrite an existing image with the same name.
