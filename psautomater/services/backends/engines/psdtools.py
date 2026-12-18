@@ -27,17 +27,7 @@ def _normalize_layer_kind(raw_kind: str) -> str:
     return "other"
 
 
-def inspect_psd_layers(psd_path: str | Path) -> list[PSDLayerSummary]:
-    """Read layer summaries quickly from disk without starting Photoshop COM.
-
-    Args:
-        psd_path: Path to the PSD file to inspect.
-
-    Returns:
-        A list of PSDLayerSummary objects for each layer in the PSD.
-    """
-
-    psd = PSDImage.open(str(psd_path))  # pyright: ignore[reportUnknownMemberType]
+def _extract_layer_summaries(psd: PSDImage) -> list[PSDLayerSummary]:
     summaries: list[PSDLayerSummary] = []
     for layer in psd.descendants():
         kind = _normalize_layer_kind(layer.kind)
@@ -55,6 +45,45 @@ def inspect_psd_layers(psd_path: str | Path) -> list[PSDLayerSummary]:
         )
 
     return summaries
+
+
+def inspect_psd_layers(psd_path: str | Path) -> list[PSDLayerSummary]:
+    """Read layer summaries quickly from disk without starting Photoshop COM.
+
+    Args:
+        psd_path: Path to the PSD file to inspect.
+
+    Returns:
+        A list of PSDLayerSummary objects for each layer in the PSD.
+    """
+
+    psd = PSDImage.open(str(psd_path))  # pyright: ignore[reportUnknownMemberType]
+    return _extract_layer_summaries(psd)
+
+
+class PSDToolsInspector:
+    """Read-only `psd-tools` inspector for layer discovery and thumbnails."""
+
+    def __init__(self, psd_path: str | Path) -> None:
+        self._psd = PSDImage.open(  # pyright: ignore[reportUnknownMemberType]
+            str(psd_path)
+        )
+
+    def get_layers(self) -> list[PSDLayerSummary]:
+        """Return flattened metadata for all layers in the document."""
+        return _extract_layer_summaries(self._psd)
+
+    def render_layer_thumbnail(self, layer_name: str) -> Image.Image | None:
+        """Composite a thumbnail image for `layer_name`, or None if unavailable."""
+        for layer in self._psd.descendants():
+            if layer.name == layer_name:
+                try:
+                    return layer.composite()  # pyright: ignore[reportUnknownMemberType]
+
+                except Exception:  # pylint: disable=broad-exception-caught
+                    return None
+
+        return None
 
 
 class PSDToolsSession(PSDSession):

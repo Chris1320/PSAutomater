@@ -383,11 +383,11 @@ class PhotoshopCOMSession(PSDSession):
                 logger.debug("Could not set ruler units to Pixels: {0}", exc)
 
             pil_img = self._load_rgba_image(image)
-            resolved_fit = fit_mode if preserve_bounds else "none"
+            resolved_fit = fit_mode if preserve_bounds else ImageFitMode.NONE
             target_bounds = self._get_target_bounds(layer, layer_name)
             target_w, target_h = target_bounds[0], target_bounds[1]
 
-            if resolved_fit != "none" and target_w > 0.0 and target_h > 0.0:
+            if resolved_fit != ImageFitMode.NONE and target_w > 0.0 and target_h > 0.0:
                 pil_img = fit_image_to_bounds(
                     pil_img,
                     int(round(target_w)),
@@ -413,7 +413,7 @@ class PhotoshopCOMSession(PSDSession):
                 except Exception:  # pylint: disable=broad-exception-caught
                     pass
 
-            if resolved_fit != "none":
+            if resolved_fit != ImageFitMode.NONE:
                 self._enforce_layer_bounds(
                     active_layer, target_bounds, fit_mode=resolved_fit
                 )
@@ -553,6 +553,12 @@ class PhotoshopCOMSession(PSDSession):
             return target
 
         raise ValueError(f"Unsupported output file extension '{extension}'.")
+
+    def clone(self) -> PSDSession:
+        """Photoshop COM sessions cannot be cloned in memory."""
+        raise NotImplementedError(
+            "PhotoshopCOMSession does not support in-memory cloning."
+        )
 
     def reset(self) -> None:
         """Reset the Photoshop document to its original template state."""
