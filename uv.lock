@@ -6,6 +6,9 @@ resolution-markers = [
     "sys_platform == 'win32'",
 ]
 
+[manifest]
+excludes = ["types-pyside6"]
+
 [[package]]
 name = "aggdraw"
 version = "1.5.0"
@@ -1068,9 +1071,6 @@ wheels = [
 name = "qt-py"
 version = "2.0.7"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "types-pyside6" },
-]
 sdist = { url = "https://files.pythonhosted.org/packages/16/ad/cd4dbe883f891c8bb8c876eebca935275a5f204da7744a6b26c57fb666e7/qt_py-2.0.7.tar.gz", hash = "sha256:4d053c3bd64b7af5d35ece16c29962c5f0d3dbbf759c94d3fe3d5af68f09623b", size = 65935, upload-time = "2026-09-22T05:07:51.62Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f7/bc/23f3dff80819f495ad5c783ff55ff5d71f57b8c7294b37cb535190e3c602/qt_py-2.0.7-py3-none-any.whl", hash = "sha256:a17896d06dd00dfabe37706360a3f4ce06fa1759c1b3132f87e2f34d22471b85", size = 46963, upload-time = "2026-09-22T05:07:50.227Z" },
@@ -1317,14 +1317,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/68/5d/76f17d96e65e5f163a14e16be5e52e6b86aab549c9fd36a016e731256081/tqdm-4.70.2.tar.gz", hash = "sha256:ade66c02b42aad5b97ae4ac56d6a3811e1bba404be081ae325e95d510f39079c", size = 167685, upload-time = "2026-12-15T20:49:40.688Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/62/3b/1be88874b4a3ba59026e1eb28bf3a1e9b56641162e86cbfd38baeb3282d9/tqdm-4.70.2-py3-none-any.whl", hash = "sha256:5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", size = 80326, upload-time = "2026-12-15T20:49:39.306Z" },
-]
-
-[[package]]
-name = "types-pyside6"
-version = "6.10.3.0"
-source = { registry = "https://pypi.org/simple" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/49/a2/d4df95667ad290249bfb45f8082c7e4d5b46b8f3f01aa94a7420b9974116/types_pyside6-6.10.3.0-py2.py3-none-any.whl", hash = "sha256:abb3360637b1980c0d8b456c9b3f3031e0d0dd146df03b677e17a577e9892b8e", size = 609993, upload-time = "2026-08-13T19:25:32.565Z" },
 ]
 
 [[package]]
