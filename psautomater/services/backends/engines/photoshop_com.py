@@ -505,32 +505,35 @@ class PhotoshopCOMSession(PSDSession):
             ps_quality = max(1, min(12, round(int(quality) * 12 / 100)))
             options = self._ps_api.JPEGSaveOptions(quality=ps_quality)
             self._doc.saveAs(str(target), options, asCopy=True)
-            with Image.open(target) as saved_img:
+            with target.open("rb") as file_handle, Image.open(file_handle) as saved_img:
                 rgb = saved_img.convert("RGB")
-                rgb.save(
-                    str(target),
-                    format="JPEG",
-                    quality=max(1, min(100, int(quality))),
-                    dpi=(int(dpi), int(dpi)),
-                )
+
+            rgb.save(
+                str(target),
+                format="JPEG",
+                quality=max(1, min(100, int(quality))),
+                dpi=(int(dpi), int(dpi)),
+            )
 
             return target
 
         if extension == OutputFileFormat.PNG:
             options = self._ps_api.PNGSaveOptions()
             self._doc.saveAs(str(target), options, asCopy=True)
-            with Image.open(target) as saved_img:
+            with target.open("rb") as file_handle, Image.open(file_handle) as saved_img:
                 rgba = saved_img.convert("RGBA")
-                rgba.save(str(target), format="PNG", dpi=(int(dpi), int(dpi)))
+
+            rgba.save(str(target), format="PNG", dpi=(int(dpi), int(dpi)))
 
             return target
 
         if extension == OutputFileFormat.BMP:
             options = self._ps_api.BMPSaveOptions()
             self._doc.saveAs(str(target), options, asCopy=True)
-            with Image.open(target) as saved_img:
+            with target.open("rb") as file_handle, Image.open(file_handle) as saved_img:
                 rgb = saved_img.convert("RGB")
-                rgb.save(str(target), format="BMP", dpi=(int(dpi), int(dpi)))
+
+            rgb.save(str(target), format="BMP", dpi=(int(dpi), int(dpi)))
 
             return target
 
@@ -546,9 +549,10 @@ class PhotoshopCOMSession(PSDSession):
         if extension == OutputFileFormat.TIFF:
             options = self._ps_api.TIFFSaveOptions()
             self._doc.saveAs(str(target), options, asCopy=True)
-            with Image.open(target) as saved_img:
+            with target.open("rb") as file_handle, Image.open(file_handle) as saved_img:
                 rgba = saved_img.convert("RGBA")
-                rgba.save(str(target), format="TIFF", dpi=(int(dpi), int(dpi)))
+
+            rgba.save(str(target), format="TIFF", dpi=(int(dpi), int(dpi)))
 
             return target
 
