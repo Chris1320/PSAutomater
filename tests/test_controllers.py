@@ -299,7 +299,8 @@ def test_graph_controller_operations_and_discovery(
 
     controller.create_starter_pipeline(EngineKind.PSDTOOLS)
     assert len(controller.pipeline.nodes) == 4
-    assert len(controller.palette_items_for_engine(EngineKind.PSDTOOLS)) == 13
+    assert len(controller.palette_items_for_engine(EngineKind.PSDTOOLS)) == 14
+    assert len(controller.palette_items_for_engine(EngineKind.COM)) == 14
 
     sheet = next(
         n for n in controller.pipeline.nodes.values() if isinstance(n, SpreadsheetNode)

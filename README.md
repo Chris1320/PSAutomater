@@ -186,15 +186,13 @@ Evens out lighting across photos using an optional soft contrast stretch and gam
 
 #### Remove Background
 
-Cuts out foreground subjects using local `rembg` ONNX models or Adobe Photoshop's native Remove Background.
+Cuts out foreground subjects using local `rembg` ONNX models.
 
 > [!NOTE]
 >
-> The `rembg` backend downloads the selected model weights the first time you use it.
+> `rembg` downloads the selected model weights the first time you use it.
 
-- **Removal Backend**: Choose `rembg` for local ONNX models, or `photoshop_com` for Photoshop's native Remove
-  Background via `COM` on Windows (previews fall back to `rembg`).
-- **Segmentation Model (rembg)**: Model to run (`u2net_human_seg`, `u2netp`, `silueta`, `birefnet-general-lite`,
+- **Segmentation Model**: Model to run (`u2net_human_seg`, `u2netp`, `silueta`, `birefnet-general-lite`,
   `birefnet-general-fp16`, `bria-rmbg`, `isnet-general-use`, `u2net`, or `birefnet-portrait`). `u2netp` and `silueta`
   are fastest on CPU, while `birefnet-*` and `bria-rmbg` produce sharper edges.
 - **ONNX Execution Provider**: Choose `auto` (uses CUDA, DirectML, or CoreML GPU if installed, then falls back to CPU),
@@ -206,6 +204,16 @@ Cuts out foreground subjects using local `rembg` ONNX models or Adobe Photoshop'
 - **Smooth Mask Edges**: Applies extra post-processing to soften rough cutout edges.
 
 ![Remove Background node configuration](./.doc/assets/nodes-pre_processor-remove_background.png)
+
+#### Photoshop: Remove Background
+
+Cuts out foreground subjects using Adobe Photoshop's native Remove Background via `COM` (Windows only). It works with
+both `COM` and `PSDTools` pipelines on Windows and has no configurable parameters.
+
+During **Live Preview**, this node passes the image through unchanged without launching Photoshop. Use **Process One**
+to test the cutout with Photoshop.
+
+![Photoshop: Remove Background node configuration](./.doc/assets/nodes-pre_processor-photoshop_remove_background.png)
 
 #### Resize Image
 

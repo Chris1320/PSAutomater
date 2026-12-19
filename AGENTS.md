@@ -69,7 +69,7 @@ Run in this exact order (matching `.github/workflows/lint.yml` and `.github/work
 
 - **MVC layout:**
   - `psautomater/models/`: Pure dataclasses, enums (`EngineKind`, `ImageFitMode`, `OutputFileFormat`, `NodeErrorPolicy`), and frozen UI DTOs (`models/ui.py`).
-  - `psautomater/services/`: Domain logic—`backends/` (`PSDToolsSession`, `PhotoshopCOMSession`, `PSDToolsInspector`), `node/` (`BaseNode`, `NodeRegistry`, 13 built-in nodes), `pipeline/pipeline_graph.py`, `runtime.py` (`PipelineExecutor`, `PreviewEvaluator`), `template_expr.py`, `data_reader/spreadsheet.py`, `resources.py`, `info.py`, `util.py`.
+  - `psautomater/services/`: Domain logic—`backends/` (`PSDToolsSession`, `PhotoshopCOMSession`, `PSDToolsInspector`), `node/` (`BaseNode`, `NodeRegistry`, 14 built-in nodes), `pipeline/pipeline_graph.py`, `runtime.py` (`PipelineExecutor`, `PreviewEvaluator`), `template_expr.py`, `data_reader/spreadsheet.py`, `resources.py`, `info.py`, `util.py`.
   - `psautomater/controllers/`: `QObject` coordinators (`MainController`, `GraphController`, `PreviewController`, `BatchController`) and `PipelineWorker(QThread)`.
   - `psautomater/views/`: Pure Qt shells and dialogs emitting signals and exchanging frozen `NodeConfigSnapshot` / `NodeConfigUpdate` DTOs. Active wiring uses `views/pipeline_canvas.py` + `controllers/graph_controller.py` and `views/dialogs/sheet_selection_dialog.py`; `views/graph_bridge.py` and `views/sheet_selection.py` are legacy adapters.
   - `psautomater/exceptions/`: `PipelineValidationError`, `NodeVersionMismatchError`, `UnsupportedEngineError`, `TemplateRenderError`.
