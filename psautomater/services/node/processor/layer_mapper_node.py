@@ -13,6 +13,7 @@ from psautomater.models.payload import ImagePayload, PSDSessionPayload
 from psautomater.services.node.base import BaseNode
 from psautomater.services.template_expr import render_template
 from psautomater.services.util import (
+    parse_fit_mode,
     resolve_row_file_path,
     resolve_row_payload,
 )
