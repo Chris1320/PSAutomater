@@ -31,6 +31,7 @@ class NodeInspectorState:
     version_str: str
     enabled: bool
     failure_count: int = 0
+    can_delete: bool = True
 
 
 @dataclass(frozen=True)

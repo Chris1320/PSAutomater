@@ -16,6 +16,7 @@ class NodeSidebarWidget(QtWidgets.QWidget):
     node_metadata_edited = QtCore.Signal(str, str, bool)
     configure_requested = QtCore.Signal(str)
     errors_requested = QtCore.Signal(str)
+    delete_requested = QtCore.Signal(str)
     preview_row_changed = QtCore.Signal(int)
 
     def __init__(
@@ -87,6 +88,14 @@ class NodeSidebarWidget(QtWidgets.QWidget):
             self._errors_btn.setIcon(self._resources.icon("error"))
         self._errors_btn.clicked.connect(self._on_errors_clicked)
         insp_layout.addWidget(self._errors_btn)
+
+        self._delete_btn = QtWidgets.QPushButton("Delete Node")
+        if "delete" in self._resources:
+            self._delete_btn.setIcon(self._resources.icon("delete"))
+
+        self._delete_btn.setStyleSheet("color: #EF9A9A;")
+        self._delete_btn.clicked.connect(self._on_delete_clicked)
+        insp_layout.addWidget(self._delete_btn)
 
         layout.addWidget(inspector_group, stretch=2)
 
@@ -162,7 +171,14 @@ class NodeSidebarWidget(QtWidgets.QWidget):
                 self._errors_btn.setText("View Node Failures (0)")
                 self._errors_btn.setEnabled(False)
                 self._errors_btn.setStyleSheet("")
+                self._delete_btn.setEnabled(False)
+                self._delete_btn.setToolTip("")
                 return
+
+            self._delete_btn.setEnabled(state.can_delete)
+            self._delete_btn.setToolTip(
+                "" if state.can_delete else "Starter nodes cannot be deleted."
+            )
 
             self._name_edit.setText(state.name)
             cat_label = NODE_CATEGORY_LABELS.get(state.category, state.category.value)
@@ -211,3 +227,7 @@ class NodeSidebarWidget(QtWidgets.QWidget):
     def _on_errors_clicked(self) -> None:
         if self._selected_node_id is not None:
             self.errors_requested.emit(self._selected_node_id)
+
+    def _on_delete_clicked(self) -> None:
+        if self._selected_node_id is not None:
+            self.delete_requested.emit(self._selected_node_id)

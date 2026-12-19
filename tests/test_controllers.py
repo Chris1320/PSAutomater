@@ -390,3 +390,91 @@ def test_app_main_entry_point_wires_application_and_returns_exit_code(
     assert sink_calls[0]["level"] == "DEBUG"
     fake_controller.initialize.assert_called_once()
     fake_widget.show.assert_called_once()
+
+
+def test_controllers_delete_node_removes_connections_and_respects_batch_guard(
+    monkeypatch: pytest.MonkeyPatch,
+    qapp: QApplication,  # pylint: disable=unused-argument
+) -> None:
+    """Verify `GraphController.remove_node` and `MainController.delete_node`/`delete_nodes`."""
+    resources = ImageManager()
+    view = MainInterface(resources=resources, available_engines=[EngineKind.PSDTOOLS])
+    controller = MainController(
+        view=view, registry=create_default_registry(), parent=view
+    )
+    controller.initialize(EngineKind.PSDTOOLS)
+
+    added_id = controller.add_node_from_palette(LoadImageNode.NODE_TYPE_ID)
+    assert added_id is not None
+    sheet = next(
+        n
+        for n in controller.graph.pipeline.nodes.values()
+        if isinstance(n, SpreadsheetNode)
+    )
+    controller.graph.connect_nodes(sheet.node_id, "row", added_id, "row")
+
+    mutated: list[bool] = []
+    controller.graph.graph_mutated.connect(lambda: mutated.append(True))
+    assert controller.graph.remove_node("unknown_id") is None
+
+    # Guarded during active batch execution
+    monkeypatch.setattr(controller.batch, "is_running", lambda: True)
+    assert controller.delete_node(added_id) is False
+    assert added_id in controller.graph.pipeline.nodes
+
+    # Allowed when idle
+    monkeypatch.setattr(controller.batch, "is_running", lambda: False)
+    assert controller.delete_node(added_id) is True
+    assert added_id not in controller.graph.pipeline.nodes
+    assert all(
+        conn.to_node != added_id and conn.from_node != added_id
+        for conn in controller.graph.pipeline.connections
+    )
+    assert mutated
+    assert (
+        view.sidebar._delete_btn.isEnabled() is False
+    )  # pylint: disable=protected-access
+    assert "Deleted node 'Load Image from Column'." in view.log_dock.log_text()
+
+    view.close()
+    QApplication.processEvents()
+
+
+def test_starter_nodes_cannot_be_deleted_unless_duplicated(
+    qapp: QApplication,  # pylint: disable=unused-argument
+) -> None:
+    """Verify the starter nodes resist deletion until duplicated."""
+    resources = ImageManager()
+    view = MainInterface(resources=resources, available_engines=[EngineKind.PSDTOOLS])
+    controller = MainController(
+        view=view, registry=create_default_registry(), parent=view
+    )
+    controller.initialize(EngineKind.PSDTOOLS)
+
+    starter_nodes = list(controller.graph.pipeline.nodes.values())
+    assert len(starter_nodes) == 4
+    for starter in starter_nodes:
+        assert controller.graph.is_node_deletable(starter.node_id) is False
+        state = controller.graph.build_inspector_state(starter.node_id)
+        assert state is not None and state.can_delete is False
+        assert controller.graph.remove_node(starter.node_id) is None
+        assert controller.delete_node(starter.node_id) is False
+        assert starter.node_id in controller.graph.pipeline.nodes
+        assert (
+            f"Cannot delete required node '{starter.name}'." in view.log_dock.log_text()
+        )
+
+    # Adding a duplicate SaveFileNode allows deleting one copy, leaving the last protected
+    extra_save_id = controller.add_node_from_palette(SaveFileNode.NODE_TYPE_ID)
+    assert extra_save_id is not None
+    orig_save = next(n for n in starter_nodes if isinstance(n, SaveFileNode))
+    assert controller.graph.is_node_deletable(orig_save.node_id) is True
+    assert controller.graph.is_node_deletable(extra_save_id) is True
+
+    assert controller.delete_node(extra_save_id) is True
+    assert extra_save_id not in controller.graph.pipeline.nodes
+    assert controller.graph.is_node_deletable(orig_save.node_id) is False
+    assert controller.delete_node(orig_save.node_id) is False
+
+    view.close()
+    QApplication.processEvents()

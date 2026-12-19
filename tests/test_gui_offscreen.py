@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from PIL import Image
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from psautomater.controllers import MainController, PipelineWorker
 from psautomater.models.engine import EngineKind
@@ -18,6 +19,8 @@ from psautomater.models.ui import (
     NodeConfigUpdate,
     NodeInspectorState,
     NodePaletteItem,
+    NodeTypeDescriptor,
+    NodeVisualState,
 )
 from psautomater.services.data_reader.spreadsheet import SpreadsheetReader
 from psautomater.services.node.input import PSDTemplateNode, SpreadsheetNode
@@ -41,6 +44,7 @@ from psautomater.views.dialogs.layer_mapper_dialog import TemplateTextEdit
 from psautomater.views.dialogs.parameter_dialog import KeyValueTableEditor
 from psautomater.views.graph_bridge import PipelineGraphBridge
 from psautomater.views.log_dock import LogDockWidget
+from psautomater.views.pipeline_canvas import PipelineCanvasView
 from psautomater.views.preview_dock import PreviewDockWidget
 from psautomater.views.sheet_selection import (
     SheetSelectionDialog as LegacySheetSelectionDialog,
@@ -459,3 +463,84 @@ def test_end_to_end_mvc_pipeline_lifecycle_and_preview(
     assert (tmp_path / "exports" / "output_1.png").is_file()
     view.close()
     QApplication.processEvents()
+
+
+def test_sidebar_and_canvas_node_deletion_ui(
+    monkeypatch: pytest.MonkeyPatch,
+    qapp: QApplication,  # pylint: disable=unused-argument
+) -> None:
+    """Verify delete icon loading, sidebar Delete Node button, and canvas delete actions."""
+    resources = ImageManager()
+    assert "delete" in resources
+    assert not resources.icon("delete").isNull()
+
+    sidebar = NodeSidebarWidget(resources=resources)
+    assert sidebar._delete_btn.isEnabled() is False  # pylint: disable=protected-access
+    sidebar.set_selected_node(
+        NodeInspectorState("n1", "Loader", NodeCategory.PREPROCESSOR, "1.0.0", True, 0)
+    )
+    assert sidebar._delete_btn.isEnabled() is True  # pylint: disable=protected-access
+
+    sidebar_deletes: list[str] = []
+    sidebar.delete_requested.connect(sidebar_deletes.append)
+    sidebar._delete_btn.click()  # pylint: disable=protected-access
+    assert sidebar_deletes == ["n1"]
+
+    sidebar.set_selected_node(
+        NodeInspectorState(
+            "n_req",
+            "Spreadsheet",
+            NodeCategory.INPUT,
+            "1.0.0",
+            True,
+            0,
+            can_delete=False,
+        )
+    )
+    assert sidebar._delete_btn.isEnabled() is False  # pylint: disable=protected-access
+    assert (
+        "Required starter nodes" in sidebar._delete_btn.toolTip()
+    )  # pylint: disable=protected-access
+
+    canvas = PipelineCanvasView(resources=resources)
+    desc = NodeTypeDescriptor(
+        type_id="psautomater.preprocessor.load_image",
+        name="Load Image",
+        category=NodeCategory.PREPROCESSOR,
+        input_ports=(),
+        output_ports=(),
+    )
+    canvas.register_node_type(desc)
+    canvas.add_node(
+        NodeVisualState(
+            node_id="dom_1",
+            type_id=desc.type_id,
+            name="Load Image",
+            category=desc.category,
+            enabled=True,
+            pos=(10.0, 20.0),
+            icon_name="preprocessor_node",
+            input_ports=(),
+        )
+    )
+
+    canvas_deletes: list[list[str]] = []
+    canvas.delete_requested.connect(canvas_deletes.append)
+    v_node = canvas._domain_to_visual["dom_1"]  # pylint: disable=protected-access
+    canvas._handle_context_delete_node(  # pylint: disable=protected-access
+        canvas.ngq_graph, v_node
+    )
+    assert canvas_deletes == [["dom_1"]]
+
+    v_node.set_selected(True)
+    line_edit = QLineEdit()
+    monkeypatch.setattr(QApplication, "focusWidget", lambda: line_edit)
+    canvas._handle_shortcut_delete_selected()  # pylint: disable=protected-access
+    assert len(canvas_deletes) == 1
+
+    monkeypatch.setattr(QApplication, "focusWidget", lambda: canvas.widget)
+    canvas._handle_shortcut_delete_selected()  # pylint: disable=protected-access
+    assert canvas_deletes[-1] == ["dom_1"]
+
+    assert canvas.remove_node("dom_1") is True
+    assert canvas.remove_node("dom_1") is False

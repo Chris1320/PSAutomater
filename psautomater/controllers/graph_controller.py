@@ -33,6 +33,7 @@ class GraphController(QtCore.QObject):
     node_double_clicked = QtCore.Signal(str)
     graph_mutated = QtCore.Signal()
     validation_warning = QtCore.Signal(str)
+    delete_requested = QtCore.Signal(list)
 
     def __init__(
         self,
@@ -72,6 +73,7 @@ class GraphController(QtCore.QObject):
             self._handle_disconnection_requested
         )
         _ = self.canvas.nodes_deleted.connect(self._handle_nodes_deleted)
+        _ = self.canvas.delete_requested.connect(self.delete_requested.emit)
 
     def _to_visual_state(self, node: BaseNode) -> NodeVisualState:
         return NodeVisualState(
@@ -135,6 +137,37 @@ class GraphController(QtCore.QObject):
         self.canvas.add_node(self._to_visual_state(domain_node))
         self.graph_mutated.emit()
         return domain_node
+
+    def is_node_deletable(self, node_id: str) -> bool:
+        """Return False when `node_id` is the sole instance of a starter node type."""
+        node = self.pipeline.nodes.get(node_id)
+        if node is None:
+            return False
+
+        if node.NODE_TYPE_ID not in self.registry.starter_type_ids():
+            return True
+
+        same_type_count = sum(
+            1
+            for existing in self.pipeline.nodes.values()
+            if existing.NODE_TYPE_ID == node.NODE_TYPE_ID
+        )
+        return same_type_count > 1
+
+    def remove_node(self, node_id: str) -> BaseNode | None:
+        """Remove `node_id` from both the canvas and the domain `PipelineGraph`."""
+        if not self.is_node_deletable(node_id):
+            return None
+
+        node = self.pipeline.nodes.get(node_id)
+        if node is None:
+            return None
+
+        self._error_nodes.discard(node_id)
+        _ = self.canvas.remove_node(node_id)
+        self.pipeline.remove_node(node_id)
+        self.graph_mutated.emit()
+        return node
 
     def connect_nodes(
         self, from_id: str, from_port: str, to_id: str, to_port: str
@@ -249,6 +282,7 @@ class GraphController(QtCore.QObject):
             version_str=node.version_str(),
             enabled=node.enabled,
             failure_count=failure_count,
+            can_delete=self.is_node_deletable(node.node_id),
         )
 
     def build_config_snapshot(self, node_id: str) -> NodeConfigSnapshot | None:
@@ -342,3 +376,4 @@ class GraphController(QtCore.QObject):
             self._error_nodes.discard(domain_id)
             self.pipeline.remove_node(domain_id)
         self.graph_mutated.emit()
+        self.selection_changed.emit(self.selected_node_id())

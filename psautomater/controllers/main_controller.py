@@ -76,12 +76,14 @@ class MainController(QtCore.QObject):
         )
         _ = self.view.sidebar.configure_requested.connect(self.open_node_configuration)
         _ = self.view.sidebar.errors_requested.connect(self.show_node_errors)
+        _ = self.view.sidebar.delete_requested.connect(self.delete_node)
         _ = self.view.sidebar.preview_row_changed.connect(self._on_preview_row_changed)
 
         _ = self.graph.selection_changed.connect(self._on_canvas_selection_changed)
         _ = self.graph.node_double_clicked.connect(self._schedule_node_double_click)
         _ = self.graph.graph_mutated.connect(self._on_graph_mutated)
         _ = self.graph.validation_warning.connect(self._on_validation_warning)
+        _ = self.graph.delete_requested.connect(self.delete_nodes)
 
         _ = self.batch.batch_started.connect(self._on_batch_started)
         _ = self.batch.stop_requested.connect(self._on_batch_stop_requested)
@@ -239,10 +241,51 @@ class MainController(QtCore.QObject):
             self.view.show_warning("Incompatible Node", str(exc))
             return None
 
+        selected_id = self.graph.selected_node_id()
+        if selected_id is not None:
+            self._refresh_inspector(selected_id)
+
         self.view.log_dock.append_system(
             f"Added node '{node.name}' ({node.NODE_TYPE_ID})."
         )
         return node.node_id
+
+    def delete_node(self, node_id: str) -> bool:
+        """Delete a single node by `node_id` from the active pipeline."""
+        return self.delete_nodes([node_id]) > 0
+
+    def delete_nodes(self, node_ids: list[Any]) -> int:
+        """Delete one or more nodes from the active pipeline and refresh UI state."""
+        if self.batch.is_running():
+            return 0
+
+        removed_names: list[str] = []
+        blocked_names: list[str] = []
+        for raw_id in node_ids:
+            nid = str(raw_id)
+            node = self.graph.get_node(nid)
+            if node is not None and not self.graph.is_node_deletable(nid):
+                blocked_names.append(node.name)
+                continue
+
+            removed = self.graph.remove_node(nid)
+            if removed is not None:
+                removed_names.append(removed.name)
+
+        for name in blocked_names:
+            self.view.log_dock.append_system(f"Cannot delete required node '{name}'.")
+
+        if not removed_names:
+            return 0
+
+        selected_id = self.graph.selected_node_id()
+        self._refresh_inspector(selected_id)
+        self.view.log_dock.set_selected_node_id(selected_id)
+        self._refresh_preview_for_selection(selected_id)
+        for name in removed_names:
+            self.view.log_dock.append_system(f"Deleted node '{name}'.")
+
+        return len(removed_names)
 
     def open_node_configuration(self, node_id: str) -> None:
         """Open the dedicated or generic modal configuration dialog for `node_id`."""

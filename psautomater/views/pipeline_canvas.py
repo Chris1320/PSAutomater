@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6 import QtCore
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from psautomater.models.node import NODE_PORT_COLORS
 from psautomater.models.node.category import NodeCategory
@@ -67,6 +67,7 @@ class PipelineCanvasView(QtCore.QObject):
     connection_requested = QtCore.Signal(str, str, str, str)
     disconnection_requested = QtCore.Signal(str, str, str, str)
     nodes_deleted = QtCore.Signal(list)
+    delete_requested = QtCore.Signal(list)
 
     def __init__(
         self,
@@ -80,7 +81,9 @@ class PipelineCanvasView(QtCore.QObject):
         self._domain_to_visual: dict[str, Any] = {}
         self._visual_to_domain: dict[str, str] = {}
         self._syncing: bool = False
+        self._delete_shortcuts: list[QtGui.QShortcut] = []
         self._wire_signals()
+        self._setup_delete_actions()
 
     def _wire_signals(self) -> None:
         self.ngq_graph.node_selected.connect(self._handle_node_selected)
@@ -91,6 +94,28 @@ class PipelineCanvasView(QtCore.QObject):
         self.ngq_graph.port_connected.connect(self._handle_port_connected)
         self.ngq_graph.port_disconnected.connect(self._handle_port_disconnected)
         self.ngq_graph.nodes_deleted.connect(self._handle_nodes_deleted)
+
+    def _setup_delete_actions(self) -> None:
+        nodes_menu = self.ngq_graph.get_context_menu("nodes")
+        if nodes_menu is not None:
+            nodes_menu.add_command(
+                "Delete Node",
+                func=self._handle_context_delete_node,
+                node_class=NGQBaseNode,
+            )
+
+        widget = self.ngq_graph.widget
+        if widget is not None:
+            for seq in (
+                QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.Delete),
+                QtGui.QKeySequence(QtCore.Qt.Key.Key_Backspace),
+            ):
+                shortcut = QtGui.QShortcut(seq, widget)
+                shortcut.setContext(
+                    QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut
+                )
+                shortcut.activated.connect(self._handle_shortcut_delete_selected)
+                self._delete_shortcuts.append(shortcut)
 
     @property
     def widget(self) -> Any:
@@ -220,6 +245,22 @@ class PipelineCanvasView(QtCore.QObject):
         finally:
             self._syncing = False
 
+    def remove_node(self, node_id: str) -> bool:
+        """Remove the visual node for `node_id` from the canvas."""
+        v_node = self._domain_to_visual.pop(node_id, None)
+        if v_node is None:
+            return False
+
+        self._visual_to_domain.pop(v_node.id, None)
+        self._syncing = True
+        try:
+            self.ngq_graph.delete_node(v_node, push_undo=False)
+
+        finally:
+            self._syncing = False
+
+        return True
+
     def node_positions(self) -> dict[str, tuple[float, float]]:
         """Return current canvas `(x, y)` coordinates keyed by domain node ID."""
         positions: dict[str, tuple[float, float]] = {}
@@ -234,6 +275,16 @@ class PipelineCanvasView(QtCore.QObject):
         if not selected:
             return None
         return self._visual_to_domain.get(selected[0].id)
+
+    def selected_node_ids(self) -> list[str]:
+        """Return domain IDs for all currently selected canvas nodes."""
+        ids: list[str] = []
+        for visual_node in self.ngq_graph.selected_nodes():
+            domain_id = self._visual_to_domain.get(visual_node.id)
+            if domain_id is not None:
+                ids.append(domain_id)
+
+        return ids
 
     def _handle_node_selected(self, visual_node: Any) -> None:
         if self._syncing:
@@ -297,3 +348,26 @@ class PipelineCanvasView(QtCore.QObject):
                 removed_ids.append(domain_id)
         if removed_ids:
             self.nodes_deleted.emit(removed_ids)
+
+    def _handle_context_delete_node(self, _graph: Any, visual_node: Any) -> None:
+        if self._syncing:
+            return
+
+        domain_id = self._visual_to_domain.get(visual_node.id)
+        if domain_id is not None:
+            self.delete_requested.emit([domain_id])
+
+    def _handle_shortcut_delete_selected(self) -> None:
+        if self._syncing:
+            return
+
+        focused = QtWidgets.QApplication.focusWidget()
+        if isinstance(
+            focused,
+            (QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit),
+        ):
+            return
+
+        domain_ids = self.selected_node_ids()
+        if domain_ids:
+            self.delete_requested.emit(domain_ids)
