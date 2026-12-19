@@ -94,7 +94,9 @@ class GraphController(QtCore.QObject):
         self.canvas.clear()
 
         for domain_node in self.pipeline.nodes.values():
-            self.canvas.register_node_type(self._descriptor_for_class(type(domain_node)))
+            self.canvas.register_node_type(
+                self._descriptor_for_class(type(domain_node))
+            )
             self.canvas.add_node(self._to_visual_state(domain_node))
 
         for conn in list(self.pipeline.connections):

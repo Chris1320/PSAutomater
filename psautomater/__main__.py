@@ -45,9 +45,7 @@ def main() -> int:
 
     resource_manager = resources.ImageManager()
     registry = create_default_registry()
-    available_engines = [
-        engine for engine in EngineKind if is_engine_available(engine)
-    ]
+    available_engines = [engine for engine in EngineKind if is_engine_available(engine)]
 
     widget = MainInterface(
         resources=resource_manager, available_engines=available_engines

@@ -71,7 +71,9 @@ class MainController(QtCore.QObject):
         _ = self.view.window_closing.connect(self._on_window_closing)
 
         _ = self.view.sidebar.node_add_requested.connect(self.add_node_from_palette)
-        _ = self.view.sidebar.node_metadata_edited.connect(self._on_node_metadata_edited)
+        _ = self.view.sidebar.node_metadata_edited.connect(
+            self._on_node_metadata_edited
+        )
         _ = self.view.sidebar.configure_requested.connect(self.open_node_configuration)
         _ = self.view.sidebar.errors_requested.connect(self.show_node_errors)
         _ = self.view.sidebar.preview_row_changed.connect(self._on_preview_row_changed)
@@ -97,9 +99,7 @@ class MainController(QtCore.QObject):
         engine = self.graph.pipeline.engine
         self.view.set_active_engine(engine)
         self.view.set_error_policy(self.graph.pipeline.error_policy)
-        self.view.sidebar.set_palette_items(
-            self.graph.palette_items_for_engine(engine)
-        )
+        self.view.sidebar.set_palette_items(self.graph.palette_items_for_engine(engine))
         filename = (
             self._current_pipeline_path.name
             if self._current_pipeline_path is not None
@@ -108,9 +108,7 @@ class MainController(QtCore.QObject):
         self.view.set_pipeline_title(filename)
 
     def _refresh_inspector(self, node_id: str | None) -> None:
-        failure_count = (
-            len(self.batch.failures_for_node(node_id)) if node_id else 0
-        )
+        failure_count = len(self.batch.failures_for_node(node_id)) if node_id else 0
         state = self.graph.build_inspector_state(node_id, failure_count)
         self.view.sidebar.set_selected_node(state)
 
@@ -300,9 +298,7 @@ class MainController(QtCore.QObject):
         )
         _ = dialog.exec()
 
-    def _on_node_config_applied(
-        self, node_id: str, update: NodeConfigUpdate
-    ) -> None:
+    def _on_node_config_applied(self, node_id: str, update: NodeConfigUpdate) -> None:
         node = self.graph.apply_node_config(node_id, update)
         if node is None:
             return
@@ -416,7 +412,9 @@ class MainController(QtCore.QObject):
             and self.batch.failures_for_node(selected_id)
             and self.view.isVisible()
         ):
-            QtCore.QTimer.singleShot(0, lambda nid=selected_id: self.show_node_errors(nid))
+            QtCore.QTimer.singleShot(
+                0, lambda nid=selected_id: self.show_node_errors(nid)
+            )
 
     def _schedule_node_double_click(self, node_id: str) -> None:
         QtCore.QTimer.singleShot(
