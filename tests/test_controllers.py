@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
+from PIL import Image
 from PySide6 import QtCore
 from PySide6.QtWidgets import QApplication
 
@@ -19,17 +21,22 @@ from psautomater.controllers import (
 )
 from psautomater.models.engine import EngineKind
 from psautomater.models.error import NodeErrorPolicy, NodeFailureRecord
+from psautomater.models.execution import ExecutionContext
+from psautomater.models.node import NodePortSpec, NodePortType
+from psautomater.models.node.parameter import NodeParameterSpec, NodeParamKind
+from psautomater.models.payload import ImagePayload
 from psautomater.models.timing import TimingStats
 from psautomater.models.ui import NodeConfigUpdate
 from psautomater.services.node.input import PSDTemplateNode, SpreadsheetNode
 from psautomater.services.node.output import SaveFileNode
+from psautomater.services.node.preprocessor.base import BasePreProcessor
 from psautomater.services.node.preprocessor.format_row_node import FormatRowNode
 from psautomater.services.node.preprocessor.load_image_node import LoadImageNode
 from psautomater.services.node.processor import LayerMapperNode, make_image_port_name
 from psautomater.services.node.registry import create_default_registry
 from psautomater.services.pipeline.pipeline_graph import PipelineGraph
 from psautomater.services.resources import ImageManager
-from psautomater.services.runtime import BatchExecutionSummary
+from psautomater.services.runtime import BatchExecutionSummary, PreviewResult
 from psautomater.views import MainInterface
 from psautomater.views.dialogs import (
     ErrorInspectorDialog,
@@ -180,7 +187,99 @@ def test_preview_controller_scheduling_evaluate_and_toggle(
     assert err_res is not None and err_res.error_message is not None
 
     controller.force_refresh()
+    controller.shutdown(timeout_ms=5000)
     dock.close()
+
+
+_PREVIEW_GATES: dict[str, tuple[threading.Event, threading.Event]] = {}
+
+
+class _GatedPreviewNode(BasePreProcessor):
+    NODE_TYPE_ID: ClassVar[str] = "test.preprocessors.gated_preview"
+    NODE_NAME: ClassVar[str] = "Gated Preview"
+
+    def parameter_specs(self) -> list[NodeParameterSpec]:
+        return [
+            NodeParameterSpec("gate_id", "Gate", NodeParamKind.STRING, ""),
+            NodeParameterSpec("color_r", "Red", NodeParamKind.INT, 10),
+        ]
+
+    def output_ports(self) -> list[NodePortSpec]:
+        return [NodePortSpec("image", NodePortType.IMAGE, "Image")]
+
+    def process(
+        self, inputs: dict[str, Any], context: ExecutionContext
+    ) -> dict[str, Any]:
+        gate_id = str(self.get_parameter("gate_id", ""))
+        color_r = int(self.get_parameter("color_r", 10))
+        self.report(context, f"rendered:{gate_id}:{color_r}")
+        if gate_id in _PREVIEW_GATES:
+            started, release = _PREVIEW_GATES[gate_id]
+            started.set()
+            _ = release.wait(timeout=3.0)
+        img = Image.new("RGBA", (16, 16), (color_r, 50, 50, 255))
+        return {"image": ImagePayload(image=img, source_name=gate_id)}
+
+
+def test_preview_controller_async_non_blocking_and_superseding(
+    qapp: QApplication,  # pylint: disable=unused-argument
+) -> None:
+    """Verify `PreviewController` evaluates off the GUI thread, marshals reports, and supersedes stale runs."""
+    _PREVIEW_GATES.clear()
+    g1_started, g1_release = threading.Event(), threading.Event()
+    g2_started, g2_release = threading.Event(), threading.Event()
+    _PREVIEW_GATES["g1"] = (g1_started, g1_release)
+    _PREVIEW_GATES["g2"] = (g2_started, g2_release)
+
+    dock = PreviewDockWidget(resources=ImageManager())
+    controller = PreviewController(view=dock)
+
+    graph = PipelineGraph(engine=EngineKind.PSDTOOLS)
+    node = graph.add_node(
+        _GatedPreviewNode(parameters={"gate_id": "g1", "color_r": 25})
+    )
+
+    report_threads: list[tuple[str, bool]] = []
+    completed_results: list[PreviewResult] = []
+    main_thread = QApplication.instance().thread()
+
+    def _on_report(_nid: str, msg: str) -> None:
+        report_threads.append((msg, QtCore.QThread.currentThread() is main_thread))
+
+    controller.preview_completed.connect(completed_results.append)
+    controller.schedule_preview(graph, node.node_id, on_report=_on_report)
+    controller.force_refresh()
+
+    assert controller.is_running() is True
+    assert (
+        dock._status_lbl.text() == "Generating preview..."
+    )  # pylint: disable=protected-access
+    assert g1_started.wait(timeout=3.0) is True
+
+    # Supersede in-flight g1 with g2 while g1 is still blocked
+    node.set_parameter("gate_id", "g2")
+    node.set_parameter("color_r", 210)
+    controller.force_refresh()
+    g1_release.set()
+
+    start_deadline = QtCore.QDeadlineTimer(3000)
+    while not g2_started.is_set() and not start_deadline.hasExpired():
+        QApplication.processEvents()
+    assert g2_started.is_set() is True
+    g2_release.set()
+
+    deadline = QtCore.QDeadlineTimer(3000)
+    while not completed_results and not deadline.hasExpired():
+        QApplication.processEvents()
+
+    assert len(completed_results) == 1
+    assert completed_results[0].image is not None
+    assert completed_results[0].image.getpixel((0, 0)) == (210, 50, 50, 255)
+    assert any(msg == "rendered:g2:210" and on_main for msg, on_main in report_threads)
+
+    controller.shutdown(timeout_ms=5000)
+    dock.close()
+    _PREVIEW_GATES.clear()
 
 
 def test_graph_controller_operations_and_discovery(

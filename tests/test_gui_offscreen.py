@@ -127,6 +127,13 @@ def test_main_interface_and_docks_and_footer_widgets(
     # PreviewDockWidget
     preview = PreviewDockWidget(resources=resources)
     assert preview.is_auto_enabled() is True
+    preview.show_loading(title="Preview: Node", status_text="Generating preview...")
+    assert (
+        preview._title_lbl.text() == "Preview: Node"
+    )  # pylint: disable=protected-access
+    assert (
+        preview._status_lbl.text() == "Generating preview..."
+    )  # pylint: disable=protected-access
     preview.set_title("Preview: Node")
     preview.show_image(Image.new("RGBA", (64, 64), (20, 40, 60, 255)), "ok")
     preview.show_message("msg", "status", is_error=True)
@@ -476,10 +483,12 @@ def test_sidebar_and_canvas_node_deletion_ui(
 
     sidebar = NodeSidebarWidget(resources=resources)
     assert sidebar._delete_btn.isEnabled() is False  # pylint: disable=protected-access
+    assert sidebar._delete_btn.styleSheet() == ""  # pylint: disable=protected-access
     sidebar.set_selected_node(
         NodeInspectorState("n1", "Loader", NodeCategory.PREPROCESSOR, "1.0.0", True, 0)
     )
     assert sidebar._delete_btn.isEnabled() is True  # pylint: disable=protected-access
+    assert sidebar._delete_btn.styleSheet() != ""  # pylint: disable=protected-access
 
     sidebar_deletes: list[str] = []
     sidebar.delete_requested.connect(sidebar_deletes.append)
@@ -498,8 +507,9 @@ def test_sidebar_and_canvas_node_deletion_ui(
         )
     )
     assert sidebar._delete_btn.isEnabled() is False  # pylint: disable=protected-access
+    assert sidebar._delete_btn.styleSheet() == ""  # pylint: disable=protected-access
     assert (
-        "Required starter nodes" in sidebar._delete_btn.toolTip()
+        "Starter nodes cannot be deleted." in sidebar._delete_btn.toolTip()
     )  # pylint: disable=protected-access
 
     canvas = PipelineCanvasView(resources=resources)

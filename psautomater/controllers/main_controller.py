@@ -512,5 +512,6 @@ class MainController(QtCore.QObject):
         self.view.log_dock.append_system(", ".join(status_parts) + ".")
 
     def _on_window_closing(self) -> None:
+        self.preview.shutdown()
         self.batch.shutdown()
         self.graph.teardown()

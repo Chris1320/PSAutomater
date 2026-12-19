@@ -346,3 +346,38 @@ def test_preview_evaluator_caching_errors_and_clone_fallback(
         {"psd": psd_payload}
     )
     assert cloned["psd"] is psd_payload
+
+
+def test_preview_evaluator_cancellation_and_cache_epoch(tmp_path: Path) -> None:
+    """Verify `PreviewEvaluator.evaluate` honors `cancel_event` and `clear_cache` epoch."""
+    wb = write_xlsx_workbook(tmp_path / "p.xlsx", {"Main": [{"name": "Ada"}]})
+    graph = PipelineGraph(engine=EngineKind.PSDTOOLS)
+    sheet = graph.add_node(
+        SpreadsheetNode(parameters={"file_path": str(wb), "target_sheet": "Main"})
+    )
+    loader = graph.add_node(LoadImageNode(parameters={"path_template": "{name}.png"}))
+    graph.connect(sheet.node_id, "row", loader.node_id, "row")
+
+    evaluator = PreviewEvaluator()
+    pre_cancelled = threading.Event()
+    pre_cancelled.set()
+    res = evaluator.evaluate(graph, loader.node_id, cancel_event=pre_cancelled)
+    assert res.cancelled is True
+    assert res.image is None
+    assert res.error_message is None
+
+    # Cancel mid-flight after sheet node runs so loader never runs and epoch stays clean
+    mid_cancel = threading.Event()
+
+    def _cancel_on_report(_nid: str, _msg: str) -> None:
+        evaluator.clear_cache()
+        mid_cancel.set()
+
+    mid_res = evaluator.evaluate(
+        graph,
+        sheet.node_id,
+        on_report=_cancel_on_report,
+        cancel_event=mid_cancel,
+    )
+    assert mid_res.cancelled is True
+    assert not evaluator._cache  # pylint: disable=protected-access

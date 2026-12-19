@@ -108,6 +108,17 @@ class PreviewDockWidget(QtWidgets.QDockWidget):
         """Set the header title label above the preview canvas."""
         self._title_lbl.setText(title)
 
+    def show_loading(
+        self,
+        title: str | None = None,
+        status_text: str = "Generating preview...",
+    ) -> None:
+        """Indicate that a preview evaluation is running in the background."""
+        if title is not None:
+            self._title_lbl.setText(title)
+        self._status_lbl.setStyleSheet("color: #4FC3F7;")
+        self._status_lbl.setText(status_text)
+
     def show_idle(self, message: str = "Select a node to preview its output.") -> None:
         """Display the idle placeholder state in the preview dock."""
         self._title_lbl.setText("No node selected")

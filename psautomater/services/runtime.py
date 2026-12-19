@@ -270,17 +270,22 @@ class PreviewResult:
     duration_seconds: float
     error_message: str | None = None
     stack_trace: str | None = None
+    cancelled: bool = False
 
 
 class PreviewEvaluator:
     """Evaluates only the upstream subgraph of a selected node with output caching."""
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cache_epoch: int = 0
         self._cache: dict[str, tuple[str, dict[str, Any]]] = {}
 
     def clear_cache(self) -> None:
         """Invalidate all cached preview node outputs."""
-        self._cache.clear()
+        with self._lock:
+            self._cache_epoch += 1
+            self._cache.clear()
 
     @staticmethod
     def _clone_row(row: RowPayload | None) -> RowPayload | None:
@@ -345,9 +350,12 @@ class PreviewEvaluator:
         preview_row_index: int = 0,
         pipeline_dir: Path | None = None,
         on_report: Callable[[str, str], None] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> PreviewResult:
         """Evaluate upstream nodes up to `target_node_id` in memory for `preview_row_index`."""
         start = time.perf_counter()
+        with self._lock:
+            epoch = self._cache_epoch
         try:
             subgraph_ids = graph.upstream_subgraph(target_node_id)
             context = ExecutionContext(
@@ -364,6 +372,14 @@ class PreviewEvaluator:
             last_inputs: dict[str, Any] = {}
 
             for node_id in subgraph_ids:
+                if cancel_event is not None and cancel_event.is_set():
+                    return PreviewResult(
+                        image=None,
+                        summary_text="Preview cancelled.",
+                        duration_seconds=time.perf_counter() - start,
+                        cancelled=True,
+                    )
+
                 node = graph.nodes[node_id]
                 incoming = graph.incoming_connections(node_id)
                 upstream_sigs = tuple(
@@ -394,7 +410,10 @@ class PreviewEvaluator:
                 node_inputs = self._clone_outputs_for_downstream(node_inputs)
                 last_inputs = node_inputs
 
-                cached = self._cache.get(node_id)
+                with self._lock:
+                    cached = (
+                        self._cache.get(node_id) if self._cache_epoch == epoch else None
+                    )
                 if cached is not None and cached[0] == node_sig:
                     outputs_by_node[node_id] = self._clone_outputs_for_downstream(
                         cached[1]
@@ -405,13 +424,29 @@ class PreviewEvaluator:
                     computed = node.passthrough(node_inputs)
                 else:
                     computed = node.process(node_inputs, context)
-                computed = _propagate_row_context(node_inputs, computed)
 
-                self._cache[node_id] = (
-                    node_sig,
-                    self._clone_outputs_for_downstream(computed),
-                )
+                if cancel_event is not None and cancel_event.is_set():
+                    return PreviewResult(
+                        image=None,
+                        summary_text="Preview cancelled.",
+                        duration_seconds=time.perf_counter() - start,
+                        cancelled=True,
+                    )
+
+                computed = _propagate_row_context(node_inputs, computed)
+                cached_copy = self._clone_outputs_for_downstream(computed)
+                with self._lock:
+                    if self._cache_epoch == epoch:
+                        self._cache[node_id] = (node_sig, cached_copy)
                 outputs_by_node[node_id] = computed
+
+            if cancel_event is not None and cancel_event.is_set():
+                return PreviewResult(
+                    image=None,
+                    summary_text="Preview cancelled.",
+                    duration_seconds=time.perf_counter() - start,
+                    cancelled=True,
+                )
 
             target_node = graph.nodes[target_node_id]
             target_outputs = outputs_by_node.get(target_node_id, {})

@@ -92,8 +92,6 @@ class NodeSidebarWidget(QtWidgets.QWidget):
         self._delete_btn = QtWidgets.QPushButton("Delete Node")
         if "delete" in self._resources:
             self._delete_btn.setIcon(self._resources.icon("delete"))
-
-        self._delete_btn.setStyleSheet("color: #EF9A9A;")
         self._delete_btn.clicked.connect(self._on_delete_clicked)
         insp_layout.addWidget(self._delete_btn)
 
@@ -172,10 +170,14 @@ class NodeSidebarWidget(QtWidgets.QWidget):
                 self._errors_btn.setEnabled(False)
                 self._errors_btn.setStyleSheet("")
                 self._delete_btn.setEnabled(False)
+                self._delete_btn.setStyleSheet("")
                 self._delete_btn.setToolTip("")
                 return
 
             self._delete_btn.setEnabled(state.can_delete)
+            self._delete_btn.setStyleSheet(
+                "QPushButton:enabled { color: #EF9A9A; }" if state.can_delete else ""
+            )
             self._delete_btn.setToolTip(
                 "" if state.can_delete else "Starter nodes cannot be deleted."
             )
