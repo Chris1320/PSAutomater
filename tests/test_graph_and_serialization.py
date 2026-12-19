@@ -27,6 +27,9 @@ from psautomater.services.node.output import SaveFileNode
 from psautomater.services.node.preprocessor.base import BasePreProcessor
 from psautomater.services.node.preprocessor.format_row_node import FormatRowNode
 from psautomater.services.node.preprocessor.load_image_node import LoadImageNode
+from psautomater.services.node.preprocessor.photoshop_remove_background_node import (
+    PhotoshopRemoveBackgroundNode,
+)
 from psautomater.services.node.preprocessor.resize_image_node import ResizeImageNode
 from psautomater.services.node.processor import LayerMapperNode, make_image_port_name
 from psautomater.services.node.registry import NodeRegistry, create_default_registry
@@ -190,7 +193,13 @@ def test_base_node_coercion_passthrough_report_and_preview() -> None:
 def test_registry_enforces_rules_and_provides_builtin_catalog() -> None:
     """Verify `NodeRegistry` built-in registration, custom preprocessor guards, and filtering."""
     registry = create_default_registry()
-    assert len(registry.all_classes()) == 13
+    assert len(registry.all_classes()) == 14
+    assert PhotoshopRemoveBackgroundNode in registry.nodes_for_engine(
+        EngineKind.COM, NodeCategory.PREPROCESSOR
+    )
+    assert PhotoshopRemoveBackgroundNode in registry.nodes_for_engine(
+        EngineKind.PSDTOOLS, NodeCategory.PREPROCESSOR
+    )
     assert registry.starter_type_ids() == (
         SpreadsheetNode.NODE_TYPE_ID,
         PSDTemplateNode.NODE_TYPE_ID,

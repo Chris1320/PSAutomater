@@ -12,6 +12,9 @@ from psautomater.services.node.preprocessor.brightness_normalize_node import (
 from psautomater.services.node.preprocessor.face_crop_node import FaceCropNode
 from psautomater.services.node.preprocessor.format_row_node import FormatRowNode
 from psautomater.services.node.preprocessor.load_image_node import LoadImageNode
+from psautomater.services.node.preprocessor.photoshop_remove_background_node import (
+    PhotoshopRemoveBackgroundNode,
+)
 from psautomater.services.node.preprocessor.remove_background_node import (
     RemoveBackgroundNode,
 )
@@ -109,6 +112,7 @@ def create_default_registry() -> NodeRegistry:
         FaceCropNode,
         BrightnessNormalizeNode,
         RemoveBackgroundNode,
+        PhotoshopRemoveBackgroundNode,
         ResizeImageNode,
         FormatRowNode,
         LayerMapperNode,

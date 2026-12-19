@@ -24,6 +24,9 @@ from psautomater.services.node.preprocessor.brightness_normalize_node import (
 from psautomater.services.node.preprocessor.face_crop_node import FaceCropNode
 from psautomater.services.node.preprocessor.format_row_node import FormatRowNode
 from psautomater.services.node.preprocessor.load_image_node import LoadImageNode
+from psautomater.services.node.preprocessor.photoshop_remove_background_node import (
+    PhotoshopRemoveBackgroundNode,
+)
 from psautomater.services.node.preprocessor.remove_background_node import (
     RemoveBackgroundNode,
 )
@@ -358,6 +361,9 @@ def test_remove_background_caches_session_and_handles_providers(
     RemoveBackgroundNode.clear_session_cache()
     try:
         ctx = ExecutionContext(engine=EngineKind.PSDTOOLS)
+        assert "backend" not in {
+            spec.name for spec in RemoveBackgroundNode().parameter_specs()
+        }
         with pytest.raises(ValueError):
             RemoveBackgroundNode().process({}, ctx)
 
@@ -547,129 +553,116 @@ def test_remove_background_caches_session_and_handles_providers(
         RemoveBackgroundNode.clear_session_cache()
 
 
-def test_remove_background_photoshop_com_backend_and_preview_fallback(
+def test_photoshop_remove_background_node_com_and_preview_passthrough(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify `photoshop_com` backend runs Photoshop COM natively and falls back in preview."""
-    RemoveBackgroundNode.clear_session_cache()
-    try:
-        sample = ImagePayload(
-            image=Image.new("RGBA", (40, 30), (100, 150, 200, 255)),
-            source_name="portrait.png",
-        )
+    """Verify `PhotoshopRemoveBackgroundNode` runs Photoshop COM and passes through in preview."""
+    node = PhotoshopRemoveBackgroundNode()
+    assert PhotoshopRemoveBackgroundNode.ENGINE_KIND is None
+    assert node.parameter_specs() == []
 
-        # Preview mode falls back to rembg without touching photoshop.api
-        rembg_calls: list[str] = []
-        fake_rembg = types.ModuleType("rembg")
-        fake_rembg.new_session = (  # type: ignore[attr-defined]
-            lambda model_name, providers=None, sess_opts=None: rembg_calls.append(
-                model_name
-            )
-            or {"model": model_name}
-        )
-        fake_rembg.remove = (  # type: ignore[attr-defined]
-            lambda img, **_kw: img.copy()
-        )
-        monkeypatch.setitem(sys.modules, "rembg", fake_rembg)
+    with pytest.raises(ValueError):
+        node.process({}, ExecutionContext(engine=EngineKind.COM, is_preview=False))
 
-        node = RemoveBackgroundNode(
-            parameters={"backend": "photoshop_com", "max_inference_size": 0}
-        )
-        reports: list[tuple[str, str]] = []
-        preview_out = node.process(
+    sample = ImagePayload(
+        image=Image.new("RGBA", (40, 30), (100, 150, 200, 255)),
+        source_name="portrait.png",
+    )
+
+    # Preview mode passes the image through unchanged without touching rembg or photoshop.api
+    monkeypatch.setitem(sys.modules, "rembg", None)  # type: ignore[arg-type]
+    monkeypatch.setitem(sys.modules, "photoshop.api", None)  # type: ignore[arg-type]
+    reports: list[tuple[str, str]] = []
+    preview_out = node.process(
+        {"image": sample},
+        ExecutionContext(
+            engine=EngineKind.COM,
+            is_preview=True,
+            report_callback=lambda nid, msg: reports.append((nid, msg)),
+        ),
+    )["image"]
+    assert preview_out.image.size == (40, 30)
+    assert preview_out.image.getpixel((0, 0)) == (100, 150, 200, 255)
+    assert any("skipped in preview" in msg for _, msg in reports)
+
+    # Non-Windows rejects COM background removal cleanly
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(UnsupportedEngineError):
+        node.process(
             {"image": sample},
-            ExecutionContext(
-                engine=EngineKind.COM,
-                is_preview=True,
-                report_callback=lambda nid, msg: reports.append((nid, msg)),
-            ),
-        )["image"]
-        assert preview_out.image.size == (40, 30)
-        assert rembg_calls == ["u2net_human_seg"]
-        assert any("skipped in preview" in msg for _, msg in reports)
+            ExecutionContext(engine=EngineKind.COM, is_preview=False),
+        )
 
-        # Non-Windows rejects COM background removal cleanly
-        monkeypatch.setattr(sys, "platform", "linux")
-        with pytest.raises(UnsupportedEngineError):
-            node.process(
-                {"image": sample},
-                ExecutionContext(engine=EngineKind.COM, is_preview=False),
-            )
+    # Windows COM execution loads temp PNG, removes background, exports PNG, and cleans up
+    monkeypatch.setattr(sys, "platform", "win32")
+    state: dict[str, Any] = {
+        "actions": [],
+        "temp_paths": [],
+        "closed": False,
+        "fail_action": False,
+    }
+    prev_doc = MagicMock(name="prev_doc")
 
-        # Windows COM execution loads temp PNG, removes background, exports PNG, and cleans up
-        monkeypatch.setattr(sys, "platform", "win32")
-        state: dict[str, Any] = {
-            "actions": [],
-            "temp_paths": [],
-            "closed": False,
-            "fail_action": False,
-        }
-        prev_doc = MagicMock(name="prev_doc")
+    class _FakeDoc:
+        def __init__(self, in_path: str) -> None:
+            self.activeLayer = types.SimpleNamespace(isBackgroundLayer=True)
+            state["temp_paths"].append(Path(in_path))
 
-        class _FakeDoc:
-            def __init__(self, in_path: str) -> None:
-                self.activeLayer = types.SimpleNamespace(isBackgroundLayer=True)
-                state["temp_paths"].append(Path(in_path))
+        def saveAs(self, out_path: str, _opts: Any, asCopy: bool = False) -> None:
+            assert asCopy is True
+            state["temp_paths"].append(Path(out_path))
+            Image.new("RGBA", (40, 30), (10, 20, 30, 0)).save(out_path, format="PNG")
 
-            def saveAs(self, out_path: str, _opts: Any, asCopy: bool = False) -> None:
-                assert asCopy is True
-                state["temp_paths"].append(Path(out_path))
-                Image.new("RGBA", (40, 30), (10, 20, 30, 0)).save(
-                    out_path, format="PNG"
-                )
+        def close(self, _save_opts: Any) -> None:
+            state["closed"] = True
 
-            def close(self, _save_opts: Any) -> None:
-                state["closed"] = True
+    class _FakeApp:
+        def __init__(self) -> None:
+            self.displayDialogs = None
+            self.activeDocument = prev_doc
 
-        class _FakeApp:
-            def __init__(self) -> None:
-                self.displayDialogs = None
-                self.activeDocument = prev_doc
+        def load(self, in_path: str) -> _FakeDoc:
+            return _FakeDoc(in_path)
 
-            def load(self, in_path: str) -> _FakeDoc:
-                return _FakeDoc(in_path)
+        def stringIDToTypeID(self, name: str) -> int:
+            assert name == "removeBackground"
+            return 42
 
-            def stringIDToTypeID(self, name: str) -> int:
-                assert name == "removeBackground"
-                return 42
+        def executeAction(self, type_id: int, _desc: Any, _dialogs: Any) -> None:
+            state["actions"].append(type_id)
+            if state["fail_action"]:
+                raise RuntimeError("Photoshop action failed")
 
-            def executeAction(self, type_id: int, _desc: Any, _dialogs: Any) -> None:
-                state["actions"].append(type_id)
-                if state["fail_action"]:
-                    raise RuntimeError("Photoshop action failed")
+    fake_app_instance = _FakeApp()
+    fake_ps_api = types.ModuleType("photoshop.api")
+    fake_ps_api.Application = lambda: fake_app_instance  # type: ignore[attr-defined]
+    fake_ps_api.ActionDescriptor = MagicMock  # type: ignore[attr-defined]
+    fake_ps_api.PNGSaveOptions = MagicMock  # type: ignore[attr-defined]
+    fake_ps_api.DialogModes = types.SimpleNamespace(DisplayNoDialogs=2)  # type: ignore[attr-defined]
+    fake_ps_api.SaveOptions = types.SimpleNamespace(DoNotSaveChanges=2)  # type: ignore[attr-defined]
+    fake_ps_pkg = types.ModuleType("photoshop")
+    fake_ps_pkg.api = fake_ps_api  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "photoshop", fake_ps_pkg)
+    monkeypatch.setitem(sys.modules, "photoshop.api", fake_ps_api)
 
-        fake_app_instance = _FakeApp()
-        fake_ps_api = types.ModuleType("photoshop.api")
-        fake_ps_api.Application = lambda: fake_app_instance  # type: ignore[attr-defined]
-        fake_ps_api.ActionDescriptor = MagicMock  # type: ignore[attr-defined]
-        fake_ps_api.PNGSaveOptions = MagicMock  # type: ignore[attr-defined]
-        fake_ps_api.DialogModes = types.SimpleNamespace(DisplayNoDialogs=2)  # type: ignore[attr-defined]
-        fake_ps_api.SaveOptions = types.SimpleNamespace(DoNotSaveChanges=2)  # type: ignore[attr-defined]
-        fake_ps_pkg = types.ModuleType("photoshop")
-        fake_ps_pkg.api = fake_ps_api  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "photoshop", fake_ps_pkg)
-        monkeypatch.setitem(sys.modules, "photoshop.api", fake_ps_api)
+    com_out = node.process(
+        {"image": sample}, ExecutionContext(engine=EngineKind.COM, is_preview=False)
+    )["image"]
+    assert state["actions"] == [42]
+    assert state["closed"] is True
+    assert fake_app_instance.activeDocument is prev_doc
+    assert com_out.image.size == (40, 30)
+    assert com_out.image.getpixel((0, 0))[3] == 0
+    assert all(not p.exists() for p in state["temp_paths"])
 
-        com_out = node.process(
-            {"image": sample}, ExecutionContext(engine=EngineKind.COM, is_preview=False)
-        )["image"]
-        assert state["actions"] == [42]
-        assert state["closed"] is True
-        assert fake_app_instance.activeDocument is prev_doc
-        assert com_out.image.size == (40, 30)
-        assert com_out.image.getpixel((0, 0))[3] == 0
-        assert all(not p.exists() for p in state["temp_paths"])
-
-        # Errors still close doc and remove temp files
-        state["closed"] = False
-        state["temp_paths"].clear()
-        state["fail_action"] = True
-        with pytest.raises(RuntimeError, match="Photoshop action failed"):
-            node.process(
-                {"image": sample},
-                ExecutionContext(engine=EngineKind.COM, is_preview=False),
-            )
-        assert state["closed"] is True
-        assert all(not p.exists() for p in state["temp_paths"])
-    finally:
-        RemoveBackgroundNode.clear_session_cache()
+    # Errors still close doc and remove temp files
+    state["closed"] = False
+    state["temp_paths"].clear()
+    state["fail_action"] = True
+    with pytest.raises(RuntimeError, match="Photoshop action failed"):
+        node.process(
+            {"image": sample},
+            ExecutionContext(engine=EngineKind.COM, is_preview=False),
+        )
+    assert state["closed"] is True
+    assert all(not p.exists() for p in state["temp_paths"])

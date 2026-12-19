@@ -1,17 +1,12 @@
 from __future__ import annotations
 
-import os
 import sys
-import tempfile
 import threading
-import uuid
-from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, override
 
 from loguru import logger
 from PIL import Image, ImageChops
 
-from psautomater.exceptions import UnsupportedEngineError
 from psautomater.models.execution import ExecutionContext
 from psautomater.models.node import NodePortSpec, NodePortType
 from psautomater.models.node.parameter import NodeParameterSpec, NodeParamKind
@@ -29,7 +24,6 @@ REMBG_MODELS: tuple[str, ...] = (
     "u2net",
     "birefnet-portrait",
 )
-REMOVE_BG_BACKENDS: tuple[str, ...] = ("rembg", "photoshop_com")
 EXECUTION_PROVIDERS: tuple[str, ...] = ("auto", "gpu", "cpu")
 
 _SESSION_CACHE_LOCK = threading.Lock()
@@ -37,13 +31,13 @@ _SESSION_CACHE: dict[tuple[str, tuple[str, ...], int], Any] = {}
 
 
 class RemoveBackgroundNode(BasePreProcessor):
-    """Removes image backgrounds via cached `rembg` ONNX or Photoshop COM on Windows."""
+    """Removes image backgrounds via cached `rembg` ONNX models."""
 
     NODE_TYPE_ID: ClassVar[str] = "psautomater.preprocessor.remove_background"
     NODE_NAME: ClassVar[str] = "Remove Background"
-    NODE_VERSION: ClassVar[tuple[int, int, int]] = (1, 1, 0)
+    NODE_VERSION: ClassVar[tuple[int, int, int]] = (2, 0, 0)
     DESCRIPTION: ClassVar[str] = (
-        "Cut out foreground subjects with cached rembg ONNX sessions or Photoshop COM."
+        "Cut out foreground subjects with local rembg ONNX models."
     )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -58,22 +52,12 @@ class RemoveBackgroundNode(BasePreProcessor):
         with _SESSION_CACHE_LOCK:
             _SESSION_CACHE.clear()
 
+    @override
     def parameter_specs(self) -> list[NodeParameterSpec]:
         return [
             NodeParameterSpec(
-                name="backend",
-                label="Removal Backend",
-                kind=NodeParamKind.CHOICE,
-                default="rembg",
-                choices=REMOVE_BG_BACKENDS,
-                description=(
-                    "Use local rembg ONNX models or Photoshop's native Remove Background "
-                    "via COM (Windows; previews fall back to rembg)."
-                ),
-            ),
-            NodeParameterSpec(
                 name="model_name",
-                label="Segmentation Model (rembg)",
+                label="Segmentation Model",
                 kind=NodeParamKind.CHOICE,
                 default="u2net_human_seg",
                 choices=REMBG_MODELS,
@@ -135,9 +119,11 @@ class RemoveBackgroundNode(BasePreProcessor):
             ),
         ]
 
+    @override
     def input_ports(self) -> list[NodePortSpec]:
         return [NodePortSpec(name="image", port_type=NodePortType.IMAGE, label="Image")]
 
+    @override
     def output_ports(self) -> list[NodePortSpec]:
         return [NodePortSpec(name="image", port_type=NodePortType.IMAGE, label="Image")]
 
@@ -163,8 +149,7 @@ class RemoveBackgroundNode(BasePreProcessor):
             providers.append("CoreMLExecutionProvider")
         if normalized == "gpu" and not providers:
             logger.warning(
-                "GPU execution requested for Remove Background, but no GPU ONNX "
-                "provider is available; falling back to CPU."
+                "GPU execution requested for Remove Background, but no GPU ONNX provider is available; falling back to CPU."
             )
         if "CPUExecutionProvider" in available or not providers:
             providers.append("CPUExecutionProvider")
@@ -280,110 +265,31 @@ class RemoveBackgroundNode(BasePreProcessor):
             raise TypeError("rembg returned an unexpected non-PIL result.")
         return result_img.convert("RGBA")
 
-    @staticmethod
-    def _remove_with_photoshop_com(rgba_img: Image.Image) -> Image.Image:
-        if sys.platform != "win32":
-            raise UnsupportedEngineError(
-                "Photoshop COM background removal is only available on Windows."
-            )
-
-        import photoshop.api as ps_api  # pylint: disable=import-outside-toplevel
-
-        token = uuid.uuid4().hex
-        temp_dir = Path(tempfile.gettempdir())
-        temp_in = temp_dir / f"psautomater_rmbg_in_{token}.png"
-        temp_out = temp_dir / f"psautomater_rmbg_out_{token}.png"
-
-        try:
-            rgba_img.save(str(temp_in), format="PNG")
-            app = ps_api.Application()
-            try:
-                app.displayDialogs = ps_api.DialogModes.DisplayNoDialogs
-            except Exception:  # pylint: disable=broad-exception-caught
-                pass
-
-            try:
-                prev_doc = getattr(app, "activeDocument", None)
-            except Exception:  # pylint: disable=broad-exception-caught
-                prev_doc = None
-
-            doc = app.load(str(temp_in))
-            try:
-                try:
-                    active_layer = getattr(doc, "activeLayer", None)
-                    if active_layer is not None and getattr(
-                        active_layer, "isBackgroundLayer", False
-                    ):
-                        active_layer.isBackgroundLayer = False
-                except Exception:  # pylint: disable=broad-exception-caught
-                    pass
-
-                app.executeAction(
-                    app.stringIDToTypeID("removeBackground"),
-                    ps_api.ActionDescriptor(),
-                    ps_api.DialogModes.DisplayNoDialogs,
-                )
-                doc.saveAs(str(temp_out), ps_api.PNGSaveOptions(), asCopy=True)
-            finally:
-                try:
-                    doc.close(ps_api.SaveOptions.DoNotSaveChanges)
-                except Exception:  # pylint: disable=broad-exception-caught
-                    pass
-                if prev_doc is not None:
-                    try:
-                        app.activeDocument = prev_doc
-                    except Exception:  # pylint: disable=broad-exception-caught
-                        pass
-
-            with (
-                temp_out.open("rb") as file_handle,
-                Image.open(file_handle) as saved_img,
-            ):
-                return saved_img.convert("RGBA")
-        finally:
-            for path in (temp_in, temp_out):
-                if path.exists():
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-
+    @override
     def process(
         self, inputs: dict[str, Any], context: ExecutionContext
     ) -> dict[str, Any]:
         payload: ImagePayload | None = inputs.get("image")
         if payload is None:
-            raise ValueError("Remove Background requires an incoming Image wire.")
+            raise ValueError(
+                "Remove Background (rembg) requires an incoming Image wire."
+            )
 
         rgba_img = payload.image.convert("RGBA")
-        backend = str(self.get_parameter("backend", "rembg"))
         model_name = str(self.get_parameter("model_name", "u2net_human_seg"))
-
-        if backend == "photoshop_com" and not context.is_preview:
-            result_img = self._remove_with_photoshop_com(rgba_img)
-            self.report(
-                context,
-                f"Removed background on '{payload.source_name}' using Photoshop COM.",
-            )
-        else:
-            if backend == "photoshop_com" and context.is_preview:
-                self.report(
-                    context,
-                    "[Preview] Photoshop COM backend is skipped in preview; using rembg.",
-                )
-            result_img = self._remove_with_rembg(
-                rgba_img=rgba_img,
-                model_name=model_name,
-                provider_mode=str(self.get_parameter("execution_provider", "auto")),
-                cpu_threads=int(self.get_parameter("cpu_threads", 0)),
-                cache_session=bool(self.get_parameter("cache_session", True)),
-                max_inference_size=int(self.get_parameter("max_inference_size", 1024)),
-                smooth_mask=bool(self.get_parameter("post_process_mask", False)),
-            )
-            self.report(
-                context,
-                f"Removed background on '{payload.source_name}' using '{model_name}'.",
-            )
+        result_img = self._remove_with_rembg(
+            rgba_img=rgba_img,
+            model_name=model_name,
+            provider_mode=str(self.get_parameter("execution_provider", "auto")),
+            cpu_threads=int(self.get_parameter("cpu_threads", 0)),
+            cache_session=bool(self.get_parameter("cache_session", True)),
+            max_inference_size=int(self.get_parameter("max_inference_size", 1024)),
+            smooth_mask=bool(self.get_parameter("post_process_mask", False)),
+        )
+        self.report(
+            context,
+            f"Removed background on '{payload.source_name}' using '{model_name}'.",
+        )
 
         return {
             "image": ImagePayload(
@@ -394,6 +300,7 @@ class RemoveBackgroundNode(BasePreProcessor):
             )
         }
 
+    @override
     def teardown(self) -> None:
         self._session = None
         self._session_model = None
