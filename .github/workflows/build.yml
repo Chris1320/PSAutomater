@@ -61,37 +61,26 @@ jobs:
 
             - name: Build standalone application
               if: steps.version_check.outputs.version_bumped == 'true'
-              run: >
-                  uv run nuitka
-                  --mode=standalone
-                  --python-flag="-m"
-                  --windows-console-mode=attach
-                  --output-dir=./build-nuitka
-                  --include-data-dir="./data=data"
-                  --noinclude-data-files="data/logs/*.txt"
-                  --enable-plugin=pyside6
-                  --include-package=fastexcel
-                  --include-package=aggdraw
-                  --nofollow-import-to=aggdraw.tests
-                  --include-package=comtypes
-                  --nofollow-import-to=comtypes.test
-                  --include-package-data=NodeGraphQt
-                  --include-distribution-metadata=fastexcel
-                  --include-distribution-metadata=PyMatting
-                  --include-distribution-metadata=ImageIO
-                  --include-distribution-metadata=rembg
-                  --include-distribution-metadata=onnxruntime
-                  --assume-yes-for-downloads
-                  psautomater
+              shell: pwsh
+              run: |
+                  uv run nuitka --assume-yes-for-downloads psautomater
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  if (-not (Test-Path ./build-nuitka/psautomater.dist/psautomater.exe)) {
+                      throw "Nuitka build did not produce psautomater.exe"
+                  }
 
             - name: Create ZIP package
               if: steps.version_check.outputs.version_bumped == 'true'
               shell: pwsh
-              run: >
-                  Compress-Archive
-                  -Path ./build-nuitka/psautomater.dist/*
-                  -DestinationPath ./build-nuitka/psautomater-v${{ steps.version_check.outputs.current_version }}-windows.zip
-                  -Force
+              run: |
+                  if (-not (Test-Path ./build-nuitka/psautomater.dist)) {
+                      throw "Missing ./build-nuitka/psautomater.dist directory"
+                  }
+                  $zipPath = "./build-nuitka/psautomater-v${{ steps.version_check.outputs.current_version }}-windows.zip"
+                  Compress-Archive -Path ./build-nuitka/psautomater.dist/* -DestinationPath $zipPath -Force
+                  if (-not (Test-Path $zipPath)) {
+                      throw "Failed to create $zipPath"
+                  }
 
             - name: Generate release notes
               if: steps.version_check.outputs.version_bumped == 'true'
@@ -118,3 +107,4 @@ jobs:
                   tag_name: v${{ steps.version_check.outputs.current_version }}
                   body_path: release-notes.md
                   files: build-nuitka/psautomater-v${{ steps.version_check.outputs.current_version }}-windows.zip
+                  fail_on_unmatched_files: true
