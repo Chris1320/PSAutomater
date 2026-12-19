@@ -62,7 +62,7 @@ Run in this exact order (matching `.github/workflows/lint.yml` and `.github/work
   ```
 - **Standalone Windows build (Nuitka):**
   ```bash
-  uv run nuitka --mode=standalone --python-flag="-m" --windows-console-mode=attach --output-dir=./build-nuitka --include-data-dir="./data=data" --noinclude-data-files="data/logs/*.txt" --enable-plugin=pyside6 --assume-yes-for-downloads psautomater
+  uv run nuitka --mode=standalone --python-flag="-m" --windows-console-mode=attach --output-dir=./build-nuitka --include-data-dir="./data=data" --noinclude-data-files="data/logs/*.txt" --enable-plugin=pyside6 --include-package=fastexcel --include-package=aggdraw --nofollow-import-to=aggdraw.tests --include-package=comtypes --nofollow-import-to=comtypes.test --include-package-data=NodeGraphQt --include-distribution-metadata=fastexcel --include-distribution-metadata=PyMatting --include-distribution-metadata=ImageIO --include-distribution-metadata=rembg --include-distribution-metadata=onnxruntime --assume-yes-for-downloads psautomater
   ```
 
 ## Architecture and conventions
