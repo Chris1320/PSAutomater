@@ -3,7 +3,7 @@ from time import strftime
 from typing import Final
 
 NAME: Final[str] = "PSAutomater"
-VERSION: Final[tuple[int, int, int]] = (0, 3, 1)
+VERSION: Final[tuple[int, int, int]] = (0, 3, 2)
 VERSION_STR: Final[str] = ".".join(map(str, VERSION))
 TITLE: Final[str] = f"{NAME} v{VERSION_STR}"
 
