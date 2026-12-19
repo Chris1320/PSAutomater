@@ -1,6 +1,8 @@
-# PSAutomater
-
-A Photoshop Editing Automation Tool for bulk editing.
+<center>
+    <img src="./.doc/assets/icon.png" width="128" height="128" alt="PSAutomater Icon">
+    <h1>PSAutomater</h1>
+    <p>A Photoshop Editing Automation Tool for bulk editing.</p>
+</center>
 
 ## About
 
