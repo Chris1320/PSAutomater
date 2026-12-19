@@ -577,3 +577,78 @@ def test_starter_nodes_cannot_be_deleted_unless_duplicated(
 
     view.close()
     QApplication.processEvents()
+
+
+def test_main_controller_process_one_runs_single_row_and_writes_output(
+    tmp_path: Path,
+    qapp: QApplication,  # pylint: disable=unused-argument
+) -> None:
+    """Verify clicking Process One executes only the selected Preview Row with the active engine."""
+    wb = write_xlsx_workbook(
+        tmp_path / "data.xlsx",
+        {"Sheet1": [{"name": "Ada"}, {"name": "Grace"}, {"name": "Linus"}]},
+    )
+    psd = build_sample_psd(tmp_path / "tpl.psd")
+    out_dir = tmp_path / "single_exports"
+
+    resources = ImageManager()
+    view = MainInterface(resources=resources, available_engines=[EngineKind.PSDTOOLS])
+    controller = MainController(
+        view=view, registry=create_default_registry(), parent=view
+    )
+    controller.initialize(EngineKind.PSDTOOLS)
+
+    sheet = next(
+        n
+        for n in controller.graph.pipeline.nodes.values()
+        if isinstance(n, SpreadsheetNode)
+    )
+    tmpl = next(
+        n
+        for n in controller.graph.pipeline.nodes.values()
+        if isinstance(n, PSDTemplateNode)
+    )
+    mapper = next(
+        n
+        for n in controller.graph.pipeline.nodes.values()
+        if isinstance(n, LayerMapperNode)
+    )
+    saver = next(
+        n
+        for n in controller.graph.pipeline.nodes.values()
+        if isinstance(n, SaveFileNode)
+    )
+    sheet.set_parameter("file_path", str(wb))
+    sheet.set_parameter("target_sheet", "Sheet1")
+    tmpl.set_parameter("template_path", str(psd))
+    mapper.set_parameter("layer_templates", {"FullName": "{name}"})
+    saver.set_parameter("output_dir", str(out_dir))
+    saver.set_parameter("filename_template", "row_{row_number}")
+    saver.set_parameter("file_format", "png")
+
+    active_rows_seen: list[int | None] = []
+    summaries: list[BatchExecutionSummary] = []
+    controller.batch.batch_started.connect(
+        lambda _eng, _pol: active_rows_seen.append(controller.batch.active_row_index())
+    )
+    controller.batch.batch_finished.connect(summaries.append)
+
+    view.sidebar.set_preview_row_value(1)
+    view._process_one_btn.click()  # pylint: disable=protected-access
+
+    deadline = QtCore.QDeadlineTimer(5000)
+    while not summaries and not deadline.hasExpired():
+        QApplication.processEvents()
+
+    assert len(summaries) == 1
+    assert active_rows_seen == [1]
+    assert controller.batch.active_row_index() is None
+    assert summaries[0].total_rows == 1
+    assert summaries[0].succeeded_rows == 1
+    assert (out_dir / "row_2.png").is_file()
+    assert not (out_dir / "row_1.png").exists()
+    assert not (out_dir / "row_3.png").exists()
+    assert "Starting single-row test generation for row 2" in view.log_dock.log_text()
+
+    view.close()
+    QApplication.processEvents()

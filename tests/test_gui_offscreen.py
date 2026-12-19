@@ -84,11 +84,19 @@ def test_main_interface_and_docks_and_footer_widgets(
     win.set_pipeline_title("demo.psapipeline")
     assert "demo.psapipeline" in win.windowTitle()
 
+    process_one_clicks: list[bool] = []
+    win.process_one_requested.connect(lambda: process_one_clicks.append(True))
+    assert win._process_one_btn.isEnabled() is True  # pylint: disable=protected-access
+    win._process_one_btn.click()  # pylint: disable=protected-access
+    assert process_one_clicks == [True]
+
     win.set_running_state(True)
     assert win.sidebar.isEnabled() is False
+    assert win._process_one_btn.isEnabled() is False  # pylint: disable=protected-access
     win.set_stop_pending()
     win.set_running_state(False)
     assert win.sidebar.isEnabled() is True
+    assert win._process_one_btn.isEnabled() is True  # pylint: disable=protected-access
 
     closed_signals: list[bool] = []
     win.window_closing.connect(lambda: closed_signals.append(True))

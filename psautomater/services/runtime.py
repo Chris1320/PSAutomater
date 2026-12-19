@@ -75,6 +75,7 @@ class PipelineExecutor:
         on_timing_updated: Callable[[TimingStats], None] | None = None,
         on_node_failed: Callable[[NodeFailureRecord], None] | None = None,
         cancel_event: threading.Event | None = None,
+        row_index: int | None = None,
     ) -> None:
         self.graph = graph
         self.pipeline_dir = pipeline_dir
@@ -83,6 +84,7 @@ class PipelineExecutor:
         self._on_timing_updated = on_timing_updated
         self._on_node_failed = on_node_failed
         self._cancel_event = cancel_event or threading.Event()
+        self._row_index: int | None = row_index
 
     def request_stop(self) -> None:
         """Signal the executor to stop cleanly at the next node or row boundary."""
@@ -150,6 +152,9 @@ class PipelineExecutor:
             else:
                 rows = [RowPayload(values={}, row_index=0)]
 
+            if self._row_index is not None and rows:
+                rows = [rows[max(0, min(len(rows) - 1, int(self._row_index)))]]
+
             summary.total_rows = len(rows)
             if self._on_progress is not None:
                 self._on_progress(0, summary.total_rows)
@@ -162,7 +167,7 @@ class PipelineExecutor:
                 gen_start = time.perf_counter()
                 context = ExecutionContext(
                     engine=self.graph.engine,
-                    row_index=idx,
+                    row_index=row_payload.row_index,
                     total_rows=summary.total_rows,
                     is_preview=False,
                     pipeline_dir=self.pipeline_dir,
@@ -198,7 +203,7 @@ class PipelineExecutor:
                         record = NodeFailureRecord(
                             node_id=node_id,
                             node_name=node.name,
-                            row_index=idx,
+                            row_index=row_payload.row_index,
                             row_data=dict(row_payload.values),
                             error_message=str(exc),
                             stack_trace=traceback.format_exc(),
@@ -208,11 +213,14 @@ class PipelineExecutor:
                         logger.error(
                             "Node '{0}' failed on row {1}: {2}",
                             node.name,
-                            idx + 1,
+                            row_payload.row_index + 1,
                             exc,
                         )
                         if self._on_report is not None:
-                            self._on_report(node_id, f"[ERROR] Row {idx + 1}: {exc}")
+                            self._on_report(
+                                node_id,
+                                f"[ERROR] Row {row_payload.row_index + 1}: {exc}",
+                            )
                         if self._on_node_failed is not None:
                             self._on_node_failed(record)
 

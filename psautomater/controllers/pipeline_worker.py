@@ -28,12 +28,14 @@ class PipelineWorker(QtCore.QThread):
         graph: PipelineGraph,
         pipeline_dir: Path | None = None,
         parent: QtCore.QObject | None = None,
+        row_index: int | None = None,
     ) -> None:
         """
         Args:
             graph: The `PipelineGraph` to execute.
             pipeline_dir: Optional directory to use for pipeline execution context.
             parent: Optional parent `QObject` for the thread.
+            row_index: Optional zero-based row index to execute alone for testing.
         """
 
         super().__init__(parent)
@@ -45,6 +47,7 @@ class PipelineWorker(QtCore.QThread):
             on_progress=self._forward_progress,
             on_timing_updated=self._forward_timing,
             on_node_failed=self._forward_failure,
+            row_index=row_index,
         )
 
     def request_stop(self) -> None:

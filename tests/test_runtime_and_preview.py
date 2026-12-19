@@ -381,3 +381,66 @@ def test_preview_evaluator_cancellation_and_cache_epoch(tmp_path: Path) -> None:
     )
     assert mid_res.cancelled is True
     assert not evaluator._cache  # pylint: disable=protected-access
+
+
+def test_executor_single_row_mode_and_clamping(
+    tmp_path: Path,
+    qapp: QApplication,  # pylint: disable=unused-argument
+) -> None:
+    """Verify `PipelineExecutor(row_index=...)` executes only one row and clamps bounds."""
+    exact_dir = tmp_path / "exact"
+    exact_dir.mkdir()
+    graph, out_dir = _build_batch_pipeline(exact_dir, NodeErrorPolicy.SKIP_ROW)
+    progress_events: list[tuple[int, int]] = []
+    summary = PipelineExecutor(
+        graph=graph,
+        pipeline_dir=exact_dir,
+        on_progress=lambda done, total: progress_events.append((done, total)),
+        row_index=2,
+    ).execute()
+
+    assert summary.total_rows == 1
+    assert summary.succeeded_rows == 1
+    assert summary.failed_rows == 0
+    assert progress_events == [(0, 1), (1, 1)]
+    assert (out_dir / "id_3.png").is_file()
+    assert not (out_dir / "id_1.png").exists()
+    assert not (out_dir / "id_2.png").exists()
+
+    # Negative row_index clamps to first row; out-of-range high clamps to last row
+    low_dir = tmp_path / "low"
+    low_dir.mkdir()
+    low_graph, low_out = _build_batch_pipeline(low_dir, NodeErrorPolicy.SKIP_ROW)
+    low_summary = PipelineExecutor(
+        graph=low_graph, pipeline_dir=low_dir, row_index=-5
+    ).execute()
+    assert low_summary.succeeded_rows == 1
+    assert (low_out / "id_1.png").is_file()
+    assert not (low_out / "id_3.png").exists()
+
+    high_dir = tmp_path / "high"
+    high_dir.mkdir()
+    high_graph, high_out = _build_batch_pipeline(high_dir, NodeErrorPolicy.SKIP_ROW)
+    high_summary = PipelineExecutor(
+        graph=high_graph, pipeline_dir=high_dir, row_index=999
+    ).execute()
+    assert high_summary.succeeded_rows == 1
+    assert (high_out / "id_3.png").is_file()
+    assert not (high_out / "id_1.png").exists()
+
+    # Single-row failure reports actual spreadsheet row index (1-based Row 2)
+    fail_dir = tmp_path / "fail"
+    fail_dir.mkdir()
+    fail_graph, _ = _build_batch_pipeline(fail_dir, NodeErrorPolicy.SKIP_ROW)
+    failures_seen: list[NodeFailureRecord] = []
+    reports: list[tuple[str, str]] = []
+    fail_summary = PipelineExecutor(
+        graph=fail_graph,
+        pipeline_dir=fail_dir,
+        on_report=lambda nid, msg: reports.append((nid, msg)),
+        on_node_failed=failures_seen.append,
+        row_index=1,
+    ).execute()
+    assert fail_summary.failed_rows == 1
+    assert failures_seen[0].row_index == 1
+    assert any("Row 2:" in msg for _, msg in reports)

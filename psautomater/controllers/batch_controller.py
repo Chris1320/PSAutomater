@@ -26,11 +26,16 @@ class BatchController(QtCore.QObject):
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
         self._worker: PipelineWorker | None = None
+        self._active_row_index: int | None = None
         self._failures_by_node: dict[str, list[NodeFailureRecord]] = {}
 
     def is_running(self) -> bool:
         """Return True when a batch worker thread is actively executing."""
         return self._worker is not None and self._worker.isRunning()
+
+    def active_row_index(self) -> int | None:
+        """Return the targeted single-row index for the active run, or None for full batch."""
+        return self._active_row_index
 
     def failures_for_node(self, node_id: str) -> list[NodeFailureRecord]:
         """Return captured failure records for `node_id` in the most recent run."""
@@ -45,6 +50,7 @@ class BatchController(QtCore.QObject):
         graph: PipelineGraph,
         registry: NodeRegistry,
         pipeline_dir: Path,
+        row_index: int | None = None,
     ) -> None:
         """Validate/clone `graph` and launch asynchronous `PipelineWorker` execution."""
         if self.is_running():
@@ -60,8 +66,12 @@ class BatchController(QtCore.QObject):
         _ = execution_graph.topological_order()
 
         self._failures_by_node.clear()
+        self._active_row_index = row_index
         worker = PipelineWorker(
-            graph=execution_graph, pipeline_dir=pipeline_dir, parent=self
+            graph=execution_graph,
+            pipeline_dir=pipeline_dir,
+            parent=self,
+            row_index=row_index,
         )
         self._worker = worker
         _ = worker.report_emitted.connect(self.report_emitted.emit)
@@ -96,4 +106,5 @@ class BatchController(QtCore.QObject):
 
     def _on_worker_finished(self, summary: BatchExecutionSummary) -> None:
         self._worker = None
+        self._active_row_index = None
         self.batch_finished.emit(summary)

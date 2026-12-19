@@ -24,6 +24,7 @@ class MainInterface(QtWidgets.QMainWindow):
     save_pipeline_as_requested = QtCore.Signal()
     engine_change_requested = QtCore.Signal(str)
     error_policy_changed = QtCore.Signal(str)
+    process_one_requested = QtCore.Signal()
     run_or_stop_requested = QtCore.Signal()
     window_closing = QtCore.Signal()
 
@@ -52,6 +53,9 @@ class MainInterface(QtWidgets.QMainWindow):
 
         self._engine_combo: QtWidgets.QComboBox = QtWidgets.QComboBox()
         self._policy_combo: QtWidgets.QComboBox = QtWidgets.QComboBox()
+        self._process_one_btn: QtWidgets.QPushButton = QtWidgets.QPushButton(
+            "Process One"
+        )
         self._run_btn: QtWidgets.QPushButton = QtWidgets.QPushButton("Start Generation")
 
         self._setup_central_and_docks()
@@ -147,6 +151,14 @@ class MainInterface(QtWidgets.QMainWindow):
         )
         _ = toolbar.addWidget(spacer)
 
+        self._process_one_btn.setIcon(self.resources.icon("process_one"))
+        self._process_one_btn.setMinimumWidth(130)
+        self._process_one_btn.setToolTip(
+            "Run the active engine on the current Preview Row and write its output file."
+        )
+        _ = self._process_one_btn.clicked.connect(self.process_one_requested.emit)
+        _ = toolbar.addWidget(self._process_one_btn)
+
         self._run_btn.setIcon(self.resources.icon("start"))
         self._run_btn.setMinimumWidth(160)
         _ = self._run_btn.clicked.connect(self.run_or_stop_requested.emit)
@@ -184,6 +196,7 @@ class MainInterface(QtWidgets.QMainWindow):
         self.sidebar.setEnabled(not running)
         self._engine_combo.setEnabled(not running)
         self._policy_combo.setEnabled(not running)
+        self._process_one_btn.setEnabled(not running)
         self._run_btn.setEnabled(True)
         if running:
             self._run_btn.setText("Stop Generation")

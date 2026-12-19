@@ -67,6 +67,7 @@ class MainController(QtCore.QObject):
         _ = self.view.save_pipeline_as_requested.connect(self.prompt_save_pipeline_as)
         _ = self.view.engine_change_requested.connect(self._on_engine_change_requested)
         _ = self.view.error_policy_changed.connect(self._on_error_policy_changed)
+        _ = self.view.process_one_requested.connect(self.process_one)
         _ = self.view.run_or_stop_requested.connect(self._on_run_or_stop_requested)
         _ = self.view.window_closing.connect(self._on_window_closing)
 
@@ -363,8 +364,8 @@ class MainController(QtCore.QObject):
         )
         _ = inspector.exec()
 
-    def start_generation(self) -> None:
-        """Clone/validate the active graph and launch batch execution."""
+    def start_generation(self, row_index: int | None = None) -> None:
+        """Clone/validate the active graph and launch batch or single-row execution."""
         if self.batch.is_running():
             return
 
@@ -379,9 +380,14 @@ class MainController(QtCore.QObject):
                 graph=self.graph.pipeline,
                 registry=self.registry,
                 pipeline_dir=pipeline_dir,
+                row_index=row_index,
             )
         except Exception as exc:  # pylint: disable=broad-exception-caught
             self.view.show_error("Pipeline Validation Failed", str(exc))
+
+    def process_one(self) -> None:
+        """Execute the full pipeline for only the currently selected Preview Row."""
+        self.start_generation(row_index=self.view.sidebar.preview_row_value())
 
     def _on_run_or_stop_requested(self) -> None:
         if self.batch.is_running():
@@ -476,9 +482,16 @@ class MainController(QtCore.QObject):
             self._refresh_inspector(selected_id)
         self.view.footer.reset()
         self.view.set_running_state(True)
-        self.view.log_dock.append_system(
-            f"Starting batch generation ({engine_value}, policy={policy_value})..."
-        )
+        row_index = self.batch.active_row_index()
+        if row_index is not None:
+            self.view.log_dock.append_system(
+                f"Starting single-row test generation for row {row_index + 1} "
+                f"({engine_value}, policy={policy_value})..."
+            )
+        else:
+            self.view.log_dock.append_system(
+                f"Starting batch generation ({engine_value}, policy={policy_value})..."
+            )
 
     def _on_batch_stop_requested(self) -> None:
         self.view.log_dock.append_system(
