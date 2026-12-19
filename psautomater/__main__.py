@@ -1,3 +1,22 @@
+# nuitka-project: --mode=standalone
+# nuitka-project: --python-flag=-m
+# nuitka-project: --output-dir=./build-nuitka
+# nuitka-project: --include-data-dir={MAIN_DIRECTORY}/../data=data
+# nuitka-project: --noinclude-data-files=data/logs/*.txt
+# nuitka-project: --enable-plugin=pyside6
+# nuitka-project: --include-package=fastexcel
+# nuitka-project: --include-package=aggdraw
+# nuitka-project: --nofollow-import-to=aggdraw.tests
+# nuitka-project: --include-package-data=NodeGraphQt
+# nuitka-project: --include-distribution-metadata=fastexcel
+# nuitka-project: --include-distribution-metadata=PyMatting
+# nuitka-project: --include-distribution-metadata=rembg
+# nuitka-project: --include-distribution-metadata=onnxruntime
+# nuitka-project-if: {OS} == "Windows":
+#   nuitka-project: --windows-console-mode=attach
+#   nuitka-project: --include-package=comtypes
+#   nuitka-project: --nofollow-import-to=comtypes.test
+
 import sys
 
 from loguru import logger

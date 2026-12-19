@@ -60,9 +60,9 @@ Run in this exact order (matching `.github/workflows/lint.yml` and `.github/work
   uv run python -m psautomater
   uv run python -m psautomater --debug
   ```
-- **Standalone Windows build (Nuitka):**
+- **Standalone Windows build (Nuitka):** Build options are defined via `# nuitka-project:` directives in `psautomater/__main__.py`:
   ```bash
-  uv run nuitka --mode=standalone --python-flag="-m" --windows-console-mode=attach --output-dir=./build-nuitka --include-data-dir="./data=data" --noinclude-data-files="data/logs/*.txt" --enable-plugin=pyside6 --include-package=fastexcel --include-package=aggdraw --nofollow-import-to=aggdraw.tests --include-package=comtypes --nofollow-import-to=comtypes.test --include-package-data=NodeGraphQt --include-distribution-metadata=fastexcel --include-distribution-metadata=PyMatting --include-distribution-metadata=ImageIO --include-distribution-metadata=rembg --include-distribution-metadata=onnxruntime --assume-yes-for-downloads psautomater
+  uv run nuitka --assume-yes-for-downloads psautomater
   ```
 
 ## Architecture and conventions
