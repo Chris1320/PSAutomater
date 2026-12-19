@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from psautomater.exceptions import UnsupportedEngineError
 from psautomater.models.engine import EngineKind
 from psautomater.models.execution import ExecutionContext
 from psautomater.models.payload import ImagePayload, RowPayload
@@ -353,81 +354,322 @@ def test_brightness_normalize_branches() -> None:
 def test_remove_background_caches_session_and_handles_providers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify `RemoveBackgroundNode` session caching, provider selection, and error checks."""
-    ctx = ExecutionContext(engine=EngineKind.PSDTOOLS)
-    with pytest.raises(ValueError):
-        RemoveBackgroundNode().process({}, ctx)
+    """Verify `RemoveBackgroundNode` session cache, providers, threads, and downscaling."""
+    RemoveBackgroundNode.clear_session_cache()
+    try:
+        ctx = ExecutionContext(engine=EngineKind.PSDTOOLS)
+        with pytest.raises(ValueError):
+            RemoveBackgroundNode().process({}, ctx)
 
-    created_sessions: list[tuple[str, list[str]]] = []
+        created_sessions: list[tuple[str, list[str], int | None]] = []
+        remove_calls: list[tuple[tuple[int, int], bool, bool]] = []
 
-    def fake_new_session(
-        model_name: str, providers: list[str] | None = None
-    ) -> dict[str, object]:
-        sess = {"model": model_name, "providers": providers or []}
-        created_sessions.append((model_name, list(providers or [])))
-        return sess
+        def fake_new_session(
+            model_name: str,
+            providers: list[str] | None = None,
+            sess_opts: Any = None,
+        ) -> dict[str, object]:
+            threads = (
+                getattr(sess_opts, "intra_op_num_threads", None)
+                if sess_opts is not None
+                else None
+            )
+            sess = {
+                "model": model_name,
+                "providers": providers or [],
+                "threads": threads,
+            }
+            created_sessions.append((model_name, list(providers or []), threads))
+            return sess
 
-    def fake_remove(
-        img: Image.Image,
-        session: dict[str, object] | None = None,
-        post_process_mask: bool = False,
-    ) -> Any:
-        assert session is not None
-        if session["model"] == "bad_return":
-            return "not-an-image"
-        out = img.copy()
-        if post_process_mask:
-            out.putalpha(128)
-        return out
+        def fake_remove(
+            img: Image.Image,
+            session: dict[str, object] | None = None,
+            only_mask: bool = False,
+            post_process_mask: bool = False,
+        ) -> Any:
+            assert session is not None
+            remove_calls.append((img.size, only_mask, post_process_mask))
+            if session["model"] == "bad_return":
+                return "not-an-image"
+            if only_mask:
+                return Image.new("L", img.size, 100)
+            out = img.copy()
+            if post_process_mask:
+                out.putalpha(128)
+            return out
 
-    fake_rembg = types.ModuleType("rembg")
-    fake_rembg.new_session = fake_new_session  # type: ignore[attr-defined]
-    fake_rembg.remove = fake_remove  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "rembg", fake_rembg)
+        fake_rembg = types.ModuleType("rembg")
+        fake_rembg.new_session = fake_new_session  # type: ignore[attr-defined]
+        fake_rembg.remove = fake_remove  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "rembg", fake_rembg)
 
-    fake_ort = types.ModuleType("onnxruntime")
-    fake_ort.get_available_providers = lambda: [  # type: ignore[attr-defined]
-        "DmlExecutionProvider",
-        "CPUExecutionProvider",
-    ]
-    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
-    monkeypatch.setattr(sys, "platform", "win32")
-    assert RemoveBackgroundNode._preferred_providers() == [  # pylint: disable=protected-access
-        "DmlExecutionProvider",
-        "CPUExecutionProvider",
-    ]
+        class _FakeSessionOptions:
+            def __init__(self) -> None:
+                self.intra_op_num_threads = 0
 
-    monkeypatch.setattr(sys, "platform", "linux")
-    assert RemoveBackgroundNode._preferred_providers() == [  # pylint: disable=protected-access
-        "CPUExecutionProvider"
-    ]
+        fake_ort = types.ModuleType("onnxruntime")
+        fake_ort.SessionOptions = _FakeSessionOptions  # type: ignore[attr-defined]
+        fake_ort.get_available_providers = lambda: [  # type: ignore[attr-defined]
+            "CUDAExecutionProvider",
+            "DmlExecutionProvider",
+            "CoreMLExecutionProvider",
+            "CPUExecutionProvider",
+        ]
+        monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
 
-    fake_ort.get_available_providers = MagicMock(side_effect=RuntimeError("no ort"))  # type: ignore[attr-defined]
-    assert RemoveBackgroundNode._preferred_providers() == [  # pylint: disable=protected-access
-        "CPUExecutionProvider"
-    ]
+        monkeypatch.setattr(sys, "platform", "win32")
+        assert RemoveBackgroundNode._preferred_providers() == [  # pylint: disable=protected-access
+            "CUDAExecutionProvider",
+            "DmlExecutionProvider",
+            "CPUExecutionProvider",
+        ]
+        assert RemoveBackgroundNode._preferred_providers(
+            "cpu"
+        ) == [  # pylint: disable=protected-access
+            "CPUExecutionProvider"
+        ]
 
-    node = RemoveBackgroundNode(
-        parameters={"model_name": "u2net_human_seg", "post_process_mask": True}
-    )
-    sample = ImagePayload(
-        image=Image.new("RGBA", (64, 64), (200, 100, 50, 255)),
-        source_name="person.png",
-    )
+        monkeypatch.setattr(sys, "platform", "darwin")
+        assert RemoveBackgroundNode._preferred_providers(
+            "auto"
+        ) == [  # pylint: disable=protected-access
+            "CUDAExecutionProvider",
+            "CoreMLExecutionProvider",
+            "CPUExecutionProvider",
+        ]
 
-    out1 = node.process({"image": sample}, ctx)["image"]
-    out2 = node.process({"image": sample}, ctx)["image"]
-    assert len(created_sessions) == 1
-    assert out1.image.getpixel((0, 0))[3] == 128
-    assert out2.image.size == (64, 64)
+        fake_ort.get_available_providers = lambda: ["CPUExecutionProvider"]  # type: ignore[attr-defined]
+        assert RemoveBackgroundNode._preferred_providers(
+            "gpu"
+        ) == [  # pylint: disable=protected-access
+            "CPUExecutionProvider"
+        ]
 
-    node.set_parameter("model_name", "silueta")
-    node.process({"image": sample}, ctx)
-    assert len(created_sessions) == 2
+        fake_ort.get_available_providers = MagicMock(side_effect=RuntimeError("no ort"))  # type: ignore[attr-defined]
+        assert RemoveBackgroundNode._preferred_providers() == [  # pylint: disable=protected-access
+            "CPUExecutionProvider"
+        ]
 
-    node.set_parameter("model_name", "bad_return")
-    with pytest.raises(TypeError):
-        node.process({"image": sample}, ctx)
+        # Global cache_session=True shares one loaded session across separate node instances
+        node1 = RemoveBackgroundNode(
+            parameters={
+                "model_name": "u2net_human_seg",
+                "execution_provider": "cpu",
+                "cache_session": True,
+                "max_inference_size": 0,
+                "cpu_threads": 4,
+                "post_process_mask": True,
+            }
+        )
+        node2 = RemoveBackgroundNode(
+            parameters={
+                "model_name": "u2net_human_seg",
+                "execution_provider": "cpu",
+                "cache_session": True,
+                "max_inference_size": 0,
+                "cpu_threads": 4,
+                "post_process_mask": True,
+            }
+        )
+        sample = ImagePayload(
+            image=Image.new("RGBA", (64, 64), (200, 100, 50, 255)),
+            source_name="person.png",
+        )
 
-    node.teardown()
-    assert node._session is None  # pylint: disable=protected-access
+        out1 = node1.process({"image": sample}, ctx)["image"]
+        out2 = node2.process({"image": sample}, ctx)["image"]
+        assert len(created_sessions) == 1
+        assert created_sessions[0][2] == 4
+        assert out1.image.getpixel((0, 0))[3] == 128
+        assert out2.image.size == (64, 64)
+
+        # Teardown of instance preserves global session cache
+        node1.teardown()
+        assert node1._session is None  # pylint: disable=protected-access
+        node1.process({"image": sample}, ctx)
+        assert len(created_sessions) == 1
+
+        # cache_session=False creates per-instance session
+        uncached = RemoveBackgroundNode(
+            parameters={
+                "model_name": "silueta",
+                "execution_provider": "cpu",
+                "cache_session": False,
+                "max_inference_size": 0,
+            }
+        )
+        uncached.process({"image": sample}, ctx)
+        uncached.process({"image": sample}, ctx)
+        assert len(created_sessions) == 2
+
+        # Downscaled inference computes mask at max_inference_size and restores full resolution
+        wide = ImagePayload(
+            image=Image.new("RGBA", (200, 100), (10, 20, 30, 200)),
+            source_name="wide.png",
+        )
+        scaled_node = RemoveBackgroundNode(
+            parameters={
+                "model_name": "u2netp",
+                "execution_provider": "cpu",
+                "cache_session": True,
+                "max_inference_size": 64,
+                "post_process_mask": False,
+            }
+        )
+        scaled_out = scaled_node.process({"image": wide}, ctx)["image"]
+        assert remove_calls[-1] == ((64, 32), True, False)
+        assert scaled_out.image.size == (200, 100)
+        alpha_val = scaled_out.image.getpixel((0, 0))[3]
+        assert 75 <= alpha_val <= 82
+
+        # Non-PIL returns raise TypeError for both full-res and downscaled paths
+        bad_node = RemoveBackgroundNode(
+            parameters={
+                "model_name": "bad_return",
+                "cache_session": False,
+                "max_inference_size": 0,
+            }
+        )
+        with pytest.raises(TypeError):
+            bad_node.process({"image": sample}, ctx)
+
+        bad_scaled = RemoveBackgroundNode(
+            parameters={
+                "model_name": "bad_return",
+                "cache_session": False,
+                "max_inference_size": 32,
+            }
+        )
+        with pytest.raises(TypeError):
+            bad_scaled.process({"image": wide}, ctx)
+    finally:
+        RemoveBackgroundNode.clear_session_cache()
+
+
+def test_remove_background_photoshop_com_backend_and_preview_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify `photoshop_com` backend runs Photoshop COM natively and falls back in preview."""
+    RemoveBackgroundNode.clear_session_cache()
+    try:
+        sample = ImagePayload(
+            image=Image.new("RGBA", (40, 30), (100, 150, 200, 255)),
+            source_name="portrait.png",
+        )
+
+        # Preview mode falls back to rembg without touching photoshop.api
+        rembg_calls: list[str] = []
+        fake_rembg = types.ModuleType("rembg")
+        fake_rembg.new_session = (  # type: ignore[attr-defined]
+            lambda model_name, providers=None, sess_opts=None: rembg_calls.append(
+                model_name
+            )
+            or {"model": model_name}
+        )
+        fake_rembg.remove = (  # type: ignore[attr-defined]
+            lambda img, **_kw: img.copy()
+        )
+        monkeypatch.setitem(sys.modules, "rembg", fake_rembg)
+
+        node = RemoveBackgroundNode(
+            parameters={"backend": "photoshop_com", "max_inference_size": 0}
+        )
+        reports: list[tuple[str, str]] = []
+        preview_out = node.process(
+            {"image": sample},
+            ExecutionContext(
+                engine=EngineKind.COM,
+                is_preview=True,
+                report_callback=lambda nid, msg: reports.append((nid, msg)),
+            ),
+        )["image"]
+        assert preview_out.image.size == (40, 30)
+        assert rembg_calls == ["u2net_human_seg"]
+        assert any("skipped in preview" in msg for _, msg in reports)
+
+        # Non-Windows rejects COM background removal cleanly
+        monkeypatch.setattr(sys, "platform", "linux")
+        with pytest.raises(UnsupportedEngineError):
+            node.process(
+                {"image": sample},
+                ExecutionContext(engine=EngineKind.COM, is_preview=False),
+            )
+
+        # Windows COM execution loads temp PNG, removes background, exports PNG, and cleans up
+        monkeypatch.setattr(sys, "platform", "win32")
+        state: dict[str, Any] = {
+            "actions": [],
+            "temp_paths": [],
+            "closed": False,
+            "fail_action": False,
+        }
+        prev_doc = MagicMock(name="prev_doc")
+
+        class _FakeDoc:
+            def __init__(self, in_path: str) -> None:
+                self.activeLayer = types.SimpleNamespace(isBackgroundLayer=True)
+                state["temp_paths"].append(Path(in_path))
+
+            def saveAs(self, out_path: str, _opts: Any, asCopy: bool = False) -> None:
+                assert asCopy is True
+                state["temp_paths"].append(Path(out_path))
+                Image.new("RGBA", (40, 30), (10, 20, 30, 0)).save(
+                    out_path, format="PNG"
+                )
+
+            def close(self, _save_opts: Any) -> None:
+                state["closed"] = True
+
+        class _FakeApp:
+            def __init__(self) -> None:
+                self.displayDialogs = None
+                self.activeDocument = prev_doc
+
+            def load(self, in_path: str) -> _FakeDoc:
+                return _FakeDoc(in_path)
+
+            def stringIDToTypeID(self, name: str) -> int:
+                assert name == "removeBackground"
+                return 42
+
+            def executeAction(self, type_id: int, _desc: Any, _dialogs: Any) -> None:
+                state["actions"].append(type_id)
+                if state["fail_action"]:
+                    raise RuntimeError("Photoshop action failed")
+
+        fake_app_instance = _FakeApp()
+        fake_ps_api = types.ModuleType("photoshop.api")
+        fake_ps_api.Application = lambda: fake_app_instance  # type: ignore[attr-defined]
+        fake_ps_api.ActionDescriptor = MagicMock  # type: ignore[attr-defined]
+        fake_ps_api.PNGSaveOptions = MagicMock  # type: ignore[attr-defined]
+        fake_ps_api.DialogModes = types.SimpleNamespace(DisplayNoDialogs=2)  # type: ignore[attr-defined]
+        fake_ps_api.SaveOptions = types.SimpleNamespace(DoNotSaveChanges=2)  # type: ignore[attr-defined]
+        fake_ps_pkg = types.ModuleType("photoshop")
+        fake_ps_pkg.api = fake_ps_api  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "photoshop", fake_ps_pkg)
+        monkeypatch.setitem(sys.modules, "photoshop.api", fake_ps_api)
+
+        com_out = node.process(
+            {"image": sample}, ExecutionContext(engine=EngineKind.COM, is_preview=False)
+        )["image"]
+        assert state["actions"] == [42]
+        assert state["closed"] is True
+        assert fake_app_instance.activeDocument is prev_doc
+        assert com_out.image.size == (40, 30)
+        assert com_out.image.getpixel((0, 0))[3] == 0
+        assert all(not p.exists() for p in state["temp_paths"])
+
+        # Errors still close doc and remove temp files
+        state["closed"] = False
+        state["temp_paths"].clear()
+        state["fail_action"] = True
+        with pytest.raises(RuntimeError, match="Photoshop action failed"):
+            node.process(
+                {"image": sample},
+                ExecutionContext(engine=EngineKind.COM, is_preview=False),
+            )
+        assert state["closed"] is True
+        assert all(not p.exists() for p in state["temp_paths"])
+    finally:
+        RemoveBackgroundNode.clear_session_cache()
