@@ -801,7 +801,7 @@ wheels = [
 
 [[package]]
 name = "psautomater"
-version = "1.0.0"
+version = "0.3.0"
 source = { virtual = "." }
 dependencies = [
     { name = "fastexcel" },
